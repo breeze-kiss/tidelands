@@ -82,6 +82,7 @@
     ui.setState(state);
     TL.store.save(state);
     clampCamera();
+    if (state.turn <= 1) ui.toast('Tap your warrior, then tap a lit tile.', 3200);
     const stage = document.getElementById('stage');
     stage.scrollTop = 0;
     stage.scrollLeft = 0;
@@ -235,7 +236,10 @@
     busy = false;
     ui.setBusy(false);
     ui.refresh();
-    if (state.tide === 'high') ui.toast('The tide is in. Flats are impassable.', 2400);
+    if (state.phase !== 'over') {
+      if (state.tide === 'high') ui.toast('High tide — the flats are sea. Units there are lost.', 2600);
+      else ui.toast(`Turn ${Math.min(state.turn, state.maxTurns)} — your move.`, 1500);
+    }
     if (state.phase === 'over') showEndOnce();
   }
 
