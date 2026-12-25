@@ -37,7 +37,7 @@ be underwater before your reinforcements can follow.
 | Combat | `damage = round(4.5 · atk² / (atk + def))`; melee defenders hit back |
 | Tech | Archery 5 · Fortify 5 · Riding 7 · Trade 7 · Siegecraft 11 (needs Archery) |
 | Capture | Walk a unit into a village: +2 stars, +1 city, +2 income |
-| Vision | Units see 3, cities see 4 (5 at start), mountains +1 |
+| Vision | Units see 4, cities see 5, mountains +1 |
 | Victory | Eliminate all rivals, or lead the score when turn 30 ends |
 
 Score = cities × 100 + units × 20 + stars + techs × 30.
