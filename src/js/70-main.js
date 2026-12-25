@@ -54,12 +54,11 @@
   }
 
   function fitZoom() {
-    const W = TL.CONFIG.W, H = TL.CONFIG.H;
-    const mapW = ((W + H) * TL.TW) / 2 + 140;
-    const mapH = ((W + H) * TL.TH) / 2 + 220;
-    let z = Math.min(renderer.w / mapW, renderer.h / mapH) * (renderer.w < 760 ? 2.0 : 1.05);
-    if (renderer.w < 760) z = Math.max(z, 0.9);
-    return TL.clamp(z, 0.5, 1.25);
+    /* open looking at your own corner of the sea, not at the whole atlas:
+       the whole 25x25 board at once made the land read as a postage stamp */
+    const zW = renderer.w / (8.6 * TL.TW);
+    const zH = renderer.h / (11.5 * TL.TH);
+    return TL.clamp(Math.min(zW, zH), 0.55, 1.35);
   }
 
   function startGame(nextState) {
@@ -82,7 +81,14 @@
     ui.setState(state);
     TL.store.save(state);
     clampCamera();
-    if (state.turn <= 1) ui.toast('Tap your warrior, then tap a lit tile.', 3200);
+    if (state.turn <= 1) {
+      ui.toast('Tap your warrior, then tap a lit tile.', 2600);
+      /* one-time framing of the tide clock, so the 3-turn rhythm has a purpose */
+      setTimeout(() => {
+        if (!started) return;
+        ui.toast('The tide is your clock: 3 turns dry, 3 turns flooded. Cross to new islands while the sand is out — anything left on sand when it floods is lost.', 6200);
+      }, 2800);
+    }
     const stage = document.getElementById('stage');
     stage.scrollTop = 0;
     stage.scrollLeft = 0;
@@ -225,11 +231,20 @@
       if (state.phase === 'over') break;
     }
 
+    const before = state.tide;
     if (state.phase !== 'over') {
       if (state.tide === 'low' && state.tideLeft === 1) {
-        ui.toast('High tide next turn — get off the sand.', 2600);
+        ui.toast('The sea is pulling back… high tide hits next turn.', 2200);
+        await sleep(420);
       }
       TL.advanceRound(state);
+      if (state.tide !== before) {
+        /* the turn where the map itself changes gets its own beat */
+        const rising = state.tide === 'high';
+        renderer.flashTide(rising ? 1 : -1);
+        TL.Audio.tide();
+        await sleep(rising ? 900 : 620);
+      }
       TL.saveNow(state);
     }
 
@@ -237,8 +252,15 @@
     ui.setBusy(false);
     ui.refresh();
     if (state.phase !== 'over') {
-      if (state.tide === 'high') ui.toast('High tide — the flats are sea. Units there are lost.', 2600);
-      else ui.toast(`Turn ${Math.min(state.turn, state.maxTurns)} — your move.`, 1500);
+      if (state.tide === 'high' && before === 'low') {
+        const d = state.stats.drowned || 0;
+        ui.toast(d ? `HIGH TIDE — ${d} unit${d > 1 ? 's' : ''} lost to the sea. Every flat tile is water for 3 turns.`
+          : 'HIGH TIDE — every sand flat is open water for 3 turns. No crossing until it ebbs.', 3200);
+      } else if (state.tide === 'low' && before === 'high') {
+        ui.toast('LOW TIDE — the sand bridges are back. Tide pools are worth 2★ each, this window only.', 3000);
+      } else {
+        ui.toast(`Turn ${Math.min(state.turn, state.maxTurns)} — your move.`, 1500);
+      }
     }
     if (state.phase === 'over') showEndOnce();
   }
@@ -339,6 +361,16 @@
 
   function onTap(sx, sy) {
     if (!state || state.phase === 'over' || ui.isHelpOpen()) return;
+    /* minimap: jump the camera, do not treat it as a map click */
+    const mm = renderer.miniRect;
+    if (mm && sx >= mm.x && sx <= mm.x + mm.w && sy >= mm.y && sy <= mm.y + mm.h) {
+      const tx = (sx - mm.ox) / mm.cell;
+      const ty = (sy - mm.oy) / mm.cell;
+      camera.x = renderer.w / 2 - (((tx - ty) * TL.TW) / 2) * camera.z;
+      camera.y = renderer.h * 0.5 - (((tx + ty) * TL.TH) / 2) * camera.z;
+      clampCamera();
+      return;
+    }
     const hit = renderer.pick(sx, sy, state);
     if (!hit) { clearSelection(); return; }
     const { x, y } = hit;

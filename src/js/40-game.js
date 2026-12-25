@@ -360,6 +360,16 @@
         if (d < bestD) { bestD = d; target = v; targetKind = 'village'; }
       }
     }
+    if (!target) {
+      /* no local fight and no free village: march on the closest enemy capital,
+         otherwise two tribes on a big map just stare at each other for 30 turns */
+      for (const c of state.tiles) {
+        if (!c.city || c.owner === f || c.owner == null) continue;
+        const d = TL.manhattan(unit.x, unit.y, c.x, c.y);
+        const sc = d + (c.city === 'capital' ? -2 : 0);
+        if (sc < bestD) { bestD = sc; target = c; targetKind = 'enemyCity'; }
+      }
+    }
     if (!target && myCities.length) {
       /* garrison the least defended city */
       let worst = null, wd = 1e9;
@@ -428,11 +438,12 @@
     }
 
     /* income + healing + reset */
+    const floodHeal = state.tide === 'high' ? 2 : 0;
     for (const F of state.factions) F.stars += TL.incomeOf(state, F.i);
     for (const u of state.units) {
       const t = TL.tileAt(state, u.x, u.y);
       const onCity = t && t.city && t.owner === u.owner;
-      const heal = u.moved || u.attacked ? 0 : onCity ? 3 : 1;
+      const heal = u.moved || u.attacked ? 0 : onCity ? 3 + floodHeal : 1;
       u.hp = Math.min(TL.UNITS[u.type].hp, u.hp + heal);
       u.acted = false;
       u.moved = false;

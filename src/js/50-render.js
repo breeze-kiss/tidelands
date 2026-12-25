@@ -61,6 +61,84 @@
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
   }
 
+  /* ---------- AI ground textures → textured tile sprites ---------- */
+  const TEX_OF = {
+    plain: { tex: 'grass', tint: PAL.grass },
+    forest: { tex: 'grass', tint: PAL.forest },
+    mountain: { tex: 'rock', tint: PAL.rock },
+    flat: { tex: 'sand', tint: PAL.sand },
+    deep: { tex: 'water', tint: PAL.deep },
+    shallow: { tex: 'water', tint: PAL.shallow }
+  };
+  const texImgs = {};
+  let spriteBank = null;
+  let spriteTried = false;
+
+  function loadTextures() {
+    if (spriteTried || !TL.TEX) return;
+    spriteTried = true;
+    for (const k in TL.TEX) {
+      const im = new Image();
+      im.decoding = 'sync';
+      im.src = TL.TEX[k];
+      texImgs[k] = im;
+    }
+  }
+
+  function makeSprite(im, tint, variant) {
+    const SS = 2;
+    const W = TL.TW * SS, H = TL.TH * SS;
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const c = cv.getContext('2d');
+    c.beginPath();
+    c.moveTo(W / 2, 0); c.lineTo(W, H / 2); c.lineTo(W / 2, H); c.lineTo(0, H / 2); c.closePath();
+    c.save();
+    c.clip();
+    let pat = c.createPattern(im, 'repeat');
+    if (pat && pat.setTransform && typeof DOMMatrix === 'function') {
+      const ox = (variant * 37) % 256, oy = (variant * 91) % 256;
+      pat.setTransform(new DOMMatrix([0.42, 0, 0, 0.42, -ox, -oy]));
+    }
+    c.fillStyle = pat || tint;
+    c.fillRect(0, 0, W, H);
+    /* push the photo texture onto the palette, then light the face */
+    c.globalCompositeOperation = 'color';
+    c.fillStyle = tint;
+    c.fillRect(0, 0, W, H);
+    c.globalCompositeOperation = 'multiply';
+    c.fillStyle = shade(tint, 0.14);
+    c.fillRect(0, 0, W, H);
+    c.globalCompositeOperation = 'source-over';
+    const g = c.createLinearGradient(0, 0, W * 0.4, H);
+    g.addColorStop(0, 'rgba(255,255,255,0.06)');
+    g.addColorStop(0.5, 'rgba(255,255,255,0)');
+    g.addColorStop(1, 'rgba(0,0,0,0.10)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
+    c.restore();
+    return cv;
+  }
+
+  function ensureSprites() {
+    loadTextures();
+    if (spriteBank) return spriteBank;
+    const keys = Object.keys(TEX_OF);
+    for (const k of keys) {
+      const tk = TEX_OF[k].tex;
+      const im = texImgs[tk];
+      if (!im || !im.complete || !im.naturalWidth) return null;
+    }
+    spriteBank = {};
+    for (const k of keys) {
+      const { tex, tint } = TEX_OF[k];
+      spriteBank[k] = [0, 1, 2, 3].map((v) => makeSprite(texImgs[tex], tint, v));
+    }
+    return spriteBank;
+  }
+
+  TL.TEX_OF = TEX_OF;
+
   TL.Renderer = function (canvas) {
     ctx = canvas.getContext('2d');
     const R = {
@@ -72,6 +150,7 @@
       floats: [],
       shakeT: 0,
       shakeMag: 0,
+      tideFx: { t: 0, dir: 1 },
       view: { reach: null, attack: null, sel: null, hover: null },
       bg: null
     };
@@ -157,6 +236,7 @@
     R.update = function (dt, state) {
       R.state = state;
       R.time += dt;
+      if (R.tideFx && R.tideFx.t > 0) R.tideFx.t -= dt;
       if (R.shakeT > 0) {
         R.shakeT -= dt;
         if (R.shakeT <= 0) R.shakeMag = 0;
@@ -186,21 +266,48 @@
       }
     };
 
-    /* ---------- background ---------- */
+    /* ---------- background: the ocean continues past the edge of the world ---------- */
+    let waterPat = null;
     function drawBackground() {
-      if (!R.bg) {
-        const g = ctx.createLinearGradient(0, 0, 0, R.h);
-        g.addColorStop(0, '#06171f');
-        g.addColorStop(0.45, '#0a2a3a');
-        g.addColorStop(1, '#061820');
+      ctx.fillStyle = '#0a2331';
+      ctx.fillRect(0, 0, R.w, R.h);
+
+      loadTextures();
+      const im = texImgs.water;
+      if (im && im.complete && im.naturalWidth) {
+        if (!waterPat) {
+          waterPat = ctx.createPattern(im, 'repeat');
+          if (waterPat && waterPat.setTransform && typeof DOMMatrix === 'function') {
+            waterPat.setTransform(new DOMMatrix([0.13, 0, 0, 0.13, 0, 0]));
+          }
+        }
+        if (waterPat) {
+          ctx.save();
+          ctx.globalAlpha = 0.5;
+          ctx.translate(-((R.time * 2.5) % 512), -((R.time * 1.2) % 512));
+          ctx.fillStyle = waterPat;
+          ctx.fillRect(0, 0, R.w + 512, R.h + 512);
+          ctx.restore();
+        }
+      }
+
+      /* depth: darker at the rim, so the eye stays on the board */
+      if (!R.bg || R.bgW !== R.w || R.bgH !== R.h) {
+        const g = ctx.createRadialGradient(R.w * 0.5, R.h * 0.45, Math.min(R.w, R.h) * 0.2,
+          R.w * 0.5, R.h * 0.5, Math.max(R.w, R.h) * 0.78);
+        g.addColorStop(0, 'rgba(4,16,24,0)');
+        g.addColorStop(1, 'rgba(3,14,21,0.72)');
         R.bg = g;
+        R.bgW = R.w;
+        R.bgH = R.h;
       }
       ctx.fillStyle = R.bg;
       ctx.fillRect(0, 0, R.w, R.h);
-      /* slow horizontal swell lines for ocean depth */
+
+      /* slow swell lines for ocean depth */
       ctx.save();
-      ctx.globalAlpha = 0.1;
-      ctx.strokeStyle = '#6fd0d8';
+      ctx.globalAlpha = 0.07;
+      ctx.strokeStyle = '#8fe0e8';
       ctx.lineWidth = 1;
       for (let i = 0; i < 9; i++) {
         const y = (R.h * (i + 0.5)) / 9;
@@ -220,11 +327,29 @@
       return [[cx, cy - hh], [cx + hw, cy], [cx, cy + hh], [cx - hw, cy]];
     }
 
-    function drawWater(t, cx, cy, z, hw, hh, variant) {
+    function drawWater(t, cx, cy, z, hw, hh, variant, submerged) {
       const wob = Math.sin(R.time * 0.9 + t.x * 0.7 + t.y * 0.4) * 0.5 + 0.5;
-      ctx.fillStyle = variant === 1 ? shade(PAL.deep, -0.05 + wob * 0.03) : shade(PAL.shallow, -0.04 + wob * 0.05);
-      poly(topFacePts(cx, cy, z));
-      ctx.fill();
+      const bank = ensureSprites();
+      if (bank) {
+        const arr = bank[variant === 1 ? 'deep' : 'shallow'];
+        ctx.drawImage(arr[(hashTile(t.x, t.y) * 4) | 0], cx - hw, cy - hh, hw * 2, hh * 2);
+        ctx.fillStyle = submerged
+          ? `rgba(56,178,182,${0.22 + wob * 0.10})`
+          : `rgba(18,69,95,${0.06 + wob * 0.06})`;
+        poly(topFacePts(cx, cy, z));
+        ctx.fill();
+        if (submerged) {
+          /* the sand is still right under the surface: pale turquoise + foam */
+          ctx.fillStyle = `rgba(168,240,236,${0.10 + wob * 0.08})`;
+          ctx.beginPath();
+          ctx.ellipse(cx + (wob - 0.5) * hw * 0.35, cy + (wob - 0.5) * hh * 0.3, hw * 0.5, hh * 0.5, 0, 0, 6.29);
+          ctx.fill();
+        }
+      } else {
+        ctx.fillStyle = variant === 1 ? shade(PAL.deep, -0.05 + wob * 0.03) : shade(PAL.shallow, -0.04 + wob * 0.05);
+        poly(topFacePts(cx, cy, z));
+        ctx.fill();
+      }
       ctx.strokeStyle = alpha('#8fd9e6', 0.16);
       ctx.lineWidth = Math.max(1, z);
       for (let i = 0; i < 2; i++) {
@@ -253,7 +378,7 @@
       }
 
       if (water) {
-        drawWater(t, c.x, c.y, z, hw, hh, t.t === 'deep' ? 1 : 0);
+        drawWater(t, c.x, c.y, z, hw, hh, t.t === 'deep' ? 1 : 0, t.t === 'flat');
         if (t.t === 'flat') {
           /* foam ring where the sea swallowed the sand */
           ctx.strokeStyle = alpha('#dff6f8', 0.36);
@@ -264,24 +389,51 @@
           ctx.stroke();
         }
       } else {
-        /* side faces give the island its thickness */
-        const depth = (t.t === 'mountain' ? 20 : 13) * z;
-        const left = [[c.x - hw, c.y], [c.x, c.y + hh], [c.x, c.y + hh + depth], [c.x - hw, c.y + depth]];
-        const right = [[c.x + hw, c.y], [c.x, c.y + hh], [c.x, c.y + hh + depth], [c.x + hw, c.y + depth]];
-        ctx.fillStyle = t.t === 'mountain' ? shade(PAL.rockDark, -0.18) : shade(PAL.sandWet, -0.42);
-        poly(left); ctx.fill();
-        ctx.fillStyle = t.t === 'mountain' ? shade(PAL.rockDark, -0.32) : shade(PAL.sandWet, -0.55);
-        poly(right); ctx.fill();
+        /* side faces only on the coast: interior tiles need no skirt, and skipping
+           them removes the pale grid lines that leaked between neighbours */
+        let coastal = false;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const o = TL.tileAt(state, t.x + dx, t.y + dy);
+          if (!o || TL.isWater(state, o)) { coastal = true; break; }
+        }
+        const depth = coastal ? (t.t === 'mountain' ? 20 : 13) * z : 0;
+        if (depth > 0) {
+          const left = [[c.x - hw, c.y], [c.x, c.y + hh], [c.x, c.y + hh + depth], [c.x - hw, c.y + depth]];
+          const right = [[c.x + hw, c.y], [c.x, c.y + hh], [c.x, c.y + hh + depth], [c.x + hw, c.y + depth]];
+          ctx.fillStyle = t.t === 'mountain' ? shade(PAL.rockDark, -0.18) : shade(PAL.sandWet, -0.42);
+          poly(left); ctx.fill();
+          ctx.fillStyle = t.t === 'mountain' ? shade(PAL.rockDark, -0.32) : shade(PAL.sandWet, -0.55);
+          poly(right); ctx.fill();
+        }
 
         let base = PAL.grass;
         if (t.t === 'flat') base = PAL.sand;
         else if (t.t === 'forest') base = PAL.forest;
         else if (t.t === 'mountain') base = PAL.rock;
         if (t.village) base = shade(base, -0.02);
-        const variation = (hashTile(t.x, t.y) - 0.5) * 0.08;
-        ctx.fillStyle = shade(base, variation);
-        poly(topFacePts(c.x, c.y, z));
-        ctx.fill();
+        const variation = (hashTile(t.x, t.y) - 0.5) * 0.035;
+        const bank = ensureSprites();
+        if (bank && bank[t.t]) {
+          const arr = bank[t.t];
+          /* solid base diamond first: the texture tile is anti-aliased at its edges,
+             so without this the gap between neighbours shows as a pale grid line */
+          ctx.fillStyle = shade(base, variation - 0.14);
+          ctx.save();
+          ctx.translate(c.x, c.y);
+          ctx.scale(1.012, 1.008);
+          ctx.translate(-c.x, -c.y);
+          poly(topFacePts(c.x, c.y, z));
+          ctx.fill();
+          ctx.restore();
+          ctx.drawImage(arr[(hashTile(t.x + 7, t.y + 3) * 4) | 0], c.x - hw - 1.2, c.y - hh - 0.6, hw * 2 + 2.4, hh * 2 + 1.2);
+          ctx.fillStyle = variation > 0 ? `rgba(255,255,255,${variation})` : `rgba(0,0,0,${-variation})`;
+          poly(topFacePts(c.x, c.y, z));
+          ctx.fill();
+        } else {
+          ctx.fillStyle = shade(base, variation);
+          poly(topFacePts(c.x, c.y, z));
+          ctx.fill();
+        }
 
         /* grass speckles */
         if (t.t === 'plain' || t.t === 'forest') {
@@ -331,20 +483,78 @@
     }
 
     function drawFogTile(cx, cy, z) {
-      ctx.fillStyle = 'rgba(9,28,38,0.96)';
+      ctx.fillStyle = '#2a4c5e';
       poly(topFacePts(cx, cy, z));
+      ctx.fill();
+      ctx.fillStyle = 'rgba(12,32,44,0.55)';
+      poly(topFacePts(cx, cy + 1.5 * z, z * 0.92));
       ctx.fill();
     }
 
-    /* one continuous cloud bank over every unexplored tile, drawn after the terrain */
+    /* AI cloud sprite, repainted twice with volume: storm body + lit crown */
+    function makeCloudTint(im, mode) {
+      const S = 256;
+      const cv = document.createElement('canvas');
+      cv.width = S; cv.height = S;
+      const c2 = cv.getContext('2d');
+      c2.drawImage(im, 0, 0, S, S);
+      c2.globalCompositeOperation = 'source-in';
+      const g = c2.createLinearGradient(0, 0, S * 0.25, S);
+      if (mode === 'body') {
+        g.addColorStop(0, '#5d7f90');
+        g.addColorStop(0.45, '#2b4757');
+        g.addColorStop(1, '#0b1922');
+      } else {
+        g.addColorStop(0, '#cfe4ec');
+        g.addColorStop(0.55, '#8fadb8');
+        g.addColorStop(1, '#4c6a79');
+      }
+      c2.fillStyle = g;
+      c2.fillRect(0, 0, S, S);
+      c2.globalCompositeOperation = 'source-over';
+      return cv;
+    }
+
+    function makeCloudVariant(base, rot, flip) {
+      const S = 340;
+      const cv = document.createElement('canvas');
+      cv.width = S; cv.height = S;
+      const c2 = cv.getContext('2d');
+      c2.translate(S / 2, S / 2);
+      c2.rotate(rot);
+      c2.scale(flip ? -1 : 1, 1);
+      c2.drawImage(base, -128, -128, 256, 256);
+      return cv;
+    }
+
+    let fogSprites = null;
+    function ensureFogSprites() {
+      loadTextures();
+      if (fogSprites) return fogSprites;
+      const im = texImgs.cloud;
+      if (!im || !im.complete || !im.naturalWidth) return null;
+      const body = makeCloudTint(im, 'body');
+      const top = makeCloudTint(im, 'top');
+      const variants = [[0, false], [0.16, true], [-0.1, false], [0.07, true], [-0.2, true]];
+      fogSprites = {
+        body: variants.map((v) => makeCloudVariant(body, v[0], v[1])),
+        top: variants.map((v) => makeCloudVariant(top, v[0], v[1]))
+      };
+      return fogSprites;
+    }
+
+    /* unexplored land lies under a bank of real clouds */
     function drawFogLayer(state) {
       const z = R.cam.z, W = state.W, H = state.H;
+      const hw = (TL.TW / 2) * z, hh = (TL.TH / 2) * z;
+      const sp = ensureFogSprites();
+
+      /* 1. soft dim over the unknown, clipped so known land stays bright */
       ctx.save();
       ctx.beginPath();
       for (const t of state.tiles) {
         if (TL.exploredBy(state, state.player, t.x, t.y)) continue;
         const c = R.toScreen(t.x, t.y, 0);
-        const hw = (TL.TW / 2) * z, hh = (TL.TH / 2) * z;
         ctx.moveTo(c.x, c.y - hh);
         ctx.lineTo(c.x + hw, c.y);
         ctx.lineTo(c.x, c.y + hh);
@@ -352,63 +562,44 @@
         ctx.closePath();
       }
       ctx.clip();
-
-      const rng = TL.mulberry32((state.seed ^ 0x51ed270b) >>> 0);
-      for (let i = 0; i < 30; i++) {
-        const gx = rng() * W, gy = rng() * H;
-        const rad = (1.2 + rng() * 2.2);
-        const p = R.toScreen(gx, gy, 0);
-        const rr = rad * TL.TW * 0.5 * z * 1.5;
-        const a = 0.025 + rng() * 0.05;
-        const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rr);
-        grad.addColorStop(0, `rgba(166,196,210,${a})`);
-        grad.addColorStop(1, 'rgba(166,196,210,0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, rr, 0, 6.29);
-        ctx.fill();
-      }
-      for (let i = 0; i < 14; i++) {
-        const gx = rng() * W, gy = rng() * H;
-        const rad = (1.2 + rng() * 2.2);
-        const p = R.toScreen(gx, gy, 0);
-        const rr = rad * TL.TW * 0.5 * z * 1.4;
-        const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rr);
-        grad.addColorStop(0, 'rgba(3,14,21,0.2)');
-        grad.addColorStop(1, 'rgba(3,14,21,0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, rr, 0, 6.29);
-        ctx.fill();
-      }
+      ctx.fillStyle = 'rgba(10,30,42,0.80)';
+      ctx.fillRect(0, 0, R.w, R.h);
       ctx.restore();
 
-      /* bright crest where the known world meets the cloud */
-      ctx.strokeStyle = 'rgba(212,238,244,0.30)';
-      ctx.lineWidth = 2.2 * z;
-      const hw = (TL.TW / 2) * z, hh = (TL.TH / 2) * z;
-      for (const t of state.tiles) {
-        if (TL.exploredBy(state, state.player, t.x, t.y)) continue;
-        const c = R.toScreen(t.x, t.y, 0);
-        const edges = [
-          { n: [t.x, t.y - 1], a: [c.x, c.y - hh], b: [c.x + hw, c.y] },
-          { n: [t.x + 1, t.y], a: [c.x + hw, c.y], b: [c.x, c.y + hh] },
-          { n: [t.x, t.y + 1], a: [c.x, c.y + hh], b: [c.x - hw, c.y] },
-          { n: [t.x - 1, t.y], a: [c.x - hw, c.y], b: [c.x, c.y - hh] }
-        ];
-        for (const e of edges) {
-          if (!TL.exploredBy(state, state.player, e.n[0], e.n[1])) continue;
-          ctx.beginPath();
-          ctx.moveTo(e.a[0], e.a[1]);
-          ctx.lineTo(e.b[0], e.b[1]);
-          ctx.stroke();
+      if (!sp) return;
+
+      /* 2. clouds, iso-squashed, drifting; no clip so edges stay fluffy */
+      const step = 1.4;
+      const seenAt = (x, y) => TL.inBounds(state, x, y) && TL.exploredBy(state, state.player, x, y);
+      for (let y = -6; y < H + 6; y += step) {
+        for (let x = -6; x < W + 6; x += step) {
+          if (seenAt(x, y)) continue;
+          const h = hashTile(x * 3 + 11, y * 5 - 7);
+          const drift = Math.sin(R.time * 0.16 + h * 6.28) * 0.30;
+          /* keep the drift/jitter small, and drop any cloud that would land on
+             known ground — a veil may reach one tile past the frontier, no further */
+          const px = x + (h - 0.5) * 1.0 + drift;
+          const py = y + (0.5 - h) * 1.0;
+          if (seenAt(Math.round(px), Math.round(py))) continue;
+          const p = R.toScreen(px, py, 6);
+          const big = h > 0.86 ? 1.35 : 1;
+          const size = (1.05 + h * 0.6) * big * TL.TW * z * 0.5;
+          if (p.x < -size || p.x > R.w + size || p.y < -size || p.y > R.h + size) continue;
+          const vi = ((h * 997) | 0) % sp.body.length;
+          const spr = sp.body[vi], sprTop = sp.top[vi];
+          ctx.globalAlpha = 0.86;
+          ctx.drawImage(spr, p.x - size * 1.32, p.y - size * 0.86, size * 2.64, size * 1.68);
+          ctx.globalAlpha = 0.22 + h * 0.14;
+          const s2 = size * 0.9;
+          ctx.drawImage(sprTop, p.x - s2 * 1.2, p.y - s2 * 0.86, s2 * 2.4, s2 * 1.62);
         }
       }
+      ctx.globalAlpha = 1;
     }
 
     function drawForest(c, z, t) {
       const spots = t.forestSpots || (t.forestSpots = (() => {
-        const n = 2 + Math.floor(hashTile(t.x + 17, t.y + 3) * 3);
+        const n = 1 + Math.floor(hashTile(t.x + 17, t.y + 3) * 2.2);   // 1–3 trees, not a plantation
         const out = [];
         for (let i = 0; i < n; i++) {
           const a = hashTile(t.x * 7 + i, t.y * 13 + i);
@@ -422,9 +613,24 @@
         }
         return out.sort((p, q) => p.y - q.y);
       })());
+      const treeArt = artSprite('tree', null);
       for (const s of spots) {
         const tx = c.x + s.x * z, ty = c.y + s.y * z;
         const h = 24 * z * s.s;
+        if (treeArt) {
+          const th = 30 * z * s.s;
+          const tw = th * (treeArt.width / treeArt.height);
+          ctx.fillStyle = alpha('#0a1a22', 0.26);
+          ctx.beginPath();
+          ctx.ellipse(tx + 1.5 * z, ty + 1 * z, 7 * z * s.s, 3 * z * s.s, 0, 0, 6.29);
+          ctx.fill();
+          ctx.save();
+          ctx.translate(tx, ty + 1 * z);
+          if (s.tone > 0.5) ctx.scale(-1, 1);
+          ctx.drawImage(treeArt, -tw / 2, -th, tw, th);
+          ctx.restore();
+          continue;
+        }
         const dark = s.tone > 0.5 ? '#1d5740' : '#204f3b';
         const mid = s.tone > 0.5 ? '#2d7a53' : '#30714f';
         const lit = s.tone > 0.5 ? '#3f9463' : '#43a06a';
@@ -456,6 +662,22 @@
         }
       }
       const peak = ridge <= 1;
+      const peakArt = artSprite('peak', null);
+      if (peakArt) {
+        const hh = (peak ? 46 : 38) * z * s;
+        const ww = hh * (peakArt.width / peakArt.height);
+        ctx.fillStyle = alpha('#0a1a22', 0.24);
+        ctx.beginPath();
+        ctx.ellipse(c.x, c.y + 3 * z, ww * 0.46, 8 * z, 0, 0, 6.29);
+        ctx.fill();
+        ctx.save();
+        ctx.filter = 'brightness(0.9) saturate(0.92)';
+        ctx.translate(c.x, c.y + 4 * z);
+        if (hashTile(t.x + 3, t.y + 5) > 0.5) ctx.scale(-1, 1);
+        ctx.drawImage(peakArt, -ww / 2, -hh, ww, hh);
+        ctx.restore();
+        return;
+      }
       const h = (peak ? 31 : 21) * z * s;
       const half = (peak ? 21 : 23) * z;
       ctx.fillStyle = alpha('#0a1a22', 0.22);
@@ -498,6 +720,30 @@
       const ink = '#0a1a22';
       const cap = f ? f.color : '#d8c8a8';
       const roof = f ? f.dark : '#8a7554';
+
+      /* painted building sprite: keeps the hand-drawn look at any zoom */
+      const art = buildingSprite(t.city ? 'city' : 'village', f);
+      if (art) {
+        const hgt = (t.city ? 1.9 : 1.4) * TL.TH * z;
+        const wid = hgt * (art.width / art.height);
+        ctx.save();
+        ctx.globalAlpha = 0.3;
+        ctx.fillStyle = '#04141b';
+        ctx.beginPath();
+        ctx.ellipse(c.x, c.y + 3 * z, wid * 0.42, wid * 0.16, 0, 0, 6.29);
+        ctx.fill();
+        ctx.restore();
+        ctx.drawImage(art, c.x - wid / 2, c.y - hgt + 5 * z, wid, hgt);
+        if (t.city) {
+          ctx.strokeStyle = alpha(cap, 0.8);
+          ctx.lineWidth = 2 * z;
+          poly(topFacePts(c.x, c.y, z));
+          ctx.stroke();
+        }
+        drawVillageLabel(t, c, z, f, cap);
+        return;
+      }
+
       /* two huts */
       const huts = [[-9, 1, 1], [8, 5, 0.82]];
       for (const [ox, oy, s] of huts) {
@@ -544,6 +790,60 @@
       }
     }
 
+    function drawVillageLabel(t, c, z, f, cap) {
+      if (!t.name || z <= 0.55 || R.hideLabels) return;
+      const fs = Math.max(11, Math.round(11 * Math.min(z, 1.2)));
+      ctx.font = `700 ${fs}px "Segoe UI", system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      ctx.lineWidth = Math.max(2.5, 3 * z);
+      ctx.strokeStyle = 'rgba(4,18,26,0.78)';
+      const y = c.y - (t.city ? 46 : 34) * z;
+      ctx.strokeText(t.name, c.x, y);
+      ctx.fillStyle = f ? cap : 'rgba(244,236,216,0.95)';
+      ctx.fillText(t.name, c.x, y);
+    }
+
+    /* painted sprites, recoloured once per (art, faction) pair */
+    const artCache = {};
+    function artSprite(key, tint) {
+      const cacheKey = tint ? key + '|' + tint : key;
+      if (artCache[cacheKey]) return artCache[cacheKey];
+      const im = texImgs[key];
+      if (!im || !im.complete || !im.naturalWidth) return null;
+      const w = im.naturalWidth, h = im.naturalHeight;
+      const cv = document.createElement('canvas');
+      cv.width = w; cv.height = h;
+      const c2 = cv.getContext('2d');
+      c2.drawImage(im, 0, 0);
+      if (tint) {
+        /* a colour layer masked by the sprite's own alpha: no coloured boxes,
+           no washed-out plastic, just a tribe hue over the painted shading */
+        const tintCv = document.createElement('canvas');
+        tintCv.width = w; tintCv.height = h;
+        const tc = tintCv.getContext('2d');
+        tc.fillStyle = tint;
+        tc.fillRect(0, 0, w, h);
+        tc.globalCompositeOperation = 'destination-in';
+        tc.drawImage(im, 0, 0);
+        c2.globalCompositeOperation = 'color';
+        c2.globalAlpha = 0.16;
+        c2.drawImage(tintCv, 0, 0);
+        c2.globalCompositeOperation = 'overlay';
+        c2.globalAlpha = 0.06;
+        c2.drawImage(tintCv, 0, 0);
+        c2.globalAlpha = 1;
+        c2.globalCompositeOperation = 'source-over';
+      }
+      artCache[cacheKey] = cv;
+      return cv;
+    }
+
+    function buildingSprite(key, f) {
+      loadTextures();
+      return artSprite(key, f ? f.color : null);
+    }
+
     /* ---------- units ---------- */
     function drawUnit(u, state) {
       const z = R.cam.z;
@@ -567,6 +867,42 @@
       ctx.fill();
 
       const ink = '#08161d';
+      const art = artSprite(u.type, f ? f.color : null);
+      R.dbgArt = art ? 'art' : 'vector';
+      if (art) {
+        /* painted unit: shaded by the AI art, tribe colour carried by the plinth ring */
+        const big = u.type === 'rider' || u.type === 'catapult';
+        const hgt = (big ? 52 : 46) * z * (u.attackLunge ? 1.06 : 1);
+        const wid = hgt * (art.width / art.height);
+        const lunge = u.attackLunge ? 3 * z : 0;
+        /* tribe ring at the feet */
+        if (f) {
+          ctx.strokeStyle = alpha(f.color, 0.85);
+          ctx.lineWidth = 2.2 * z;
+          ctx.beginPath();
+          ctx.ellipse(cx, p.y + 3 * z, 13 * z, 5.4 * z, 0, 0, 6.29);
+          ctx.stroke();
+          ctx.strokeStyle = alpha('#04141b', 0.45);
+          ctx.lineWidth = 1 * z;
+          ctx.beginPath();
+          ctx.ellipse(cx, p.y + 3 * z, 14.4 * z, 6.4 * z, 0, 0, 6.29);
+          ctx.stroke();
+        }
+        if (u.owner === 0) {
+          ctx.save();
+          ctx.filter = 'brightness(1.22) saturate(1.12)';
+          ctx.translate(cx + lunge, cy - hgt + 4 * z);
+          ctx.drawImage(art, -wid / 2, 0, wid, hgt);
+          ctx.restore();
+        } else {
+          ctx.save();
+          ctx.filter = 'brightness(1.22) saturate(1.12)';
+          ctx.translate(cx - lunge, cy - hgt + 4 * z);
+          ctx.scale(-1, 1);
+          ctx.drawImage(art, -wid / 2, 0, wid, hgt);
+          ctx.restore();
+        }
+      } else {
       ctx.strokeStyle = ink;
       ctx.lineWidth = Math.max(1, 1.6 * s);
       ctx.lineJoin = 'round';
@@ -658,6 +994,7 @@
         ctx.moveTo(cx - 9.5 * s, cy - 16.5 * s);
         ctx.lineTo(cx - 9.5 * s, cy - 6 * s);
         ctx.stroke();
+      }
       }
 
       /* health bar */
@@ -763,7 +1100,7 @@
         }
       }
 
-      /* flood warning: flats that drown next turn */
+      /* flood warning: sand under your feet next turn */
       if (state.tide === 'low' && state.tideLeft <= 1) {
         for (const t of state.tiles) {
           if (t.t !== 'flat' || !TL.exploredBy(state, state.player, t.x, t.y)) continue;
@@ -775,6 +1112,36 @@
           ctx.setLineDash([5 * z, 4 * z]);
           poly(tileDiamond(c.x, c.y, z));
           ctx.stroke();
+          ctx.restore();
+        }
+        /* extra alarm on tiles that will actually take a unit down with them */
+        for (const u of state.units) {
+          const t = TL.tileAt(state, u.x, u.y);
+          if (!t || t.t !== 'flat') continue;
+          if (!TL.visibleTo(state, state.player, u.x, u.y)) continue;
+          const c = R.toScreen(u.x, u.y, R.tileLift(t));
+          ctx.save();
+          ctx.globalAlpha = 0.22 + pulse * 0.4;
+          ctx.fillStyle = '#ff6a4d';
+          poly(tileDiamond(c.x, c.y, z));
+          ctx.fill();
+          ctx.globalAlpha = 0.7 + pulse * 0.3;
+          ctx.strokeStyle = '#ff8a68';
+          ctx.lineWidth = 2.6 * z;
+          poly(tileDiamond(c.x, c.y + 1 * z, z * 0.94));
+          ctx.stroke();
+          /* drowning marker */
+          const mx = c.x, my = c.y - 30 * z - Math.sin(R.time * 6) * 2 * z;
+          ctx.globalAlpha = 0.9;
+          ctx.fillStyle = '#ffd9c9';
+          ctx.beginPath();
+          ctx.moveTo(mx, my - 7 * z);
+          ctx.lineTo(mx + 6 * z, my + 5 * z);
+          ctx.lineTo(mx - 6 * z, my + 5 * z);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#7a2314';
+          ctx.fillRect(mx - 0.8 * z, my - 3 * z, 1.6 * z, 4.4 * z);
           ctx.restore();
         }
       }
@@ -822,6 +1189,131 @@
       ctx.textAlign = 'start';
     }
 
+    /* the sea physically sliding up / down the screen when the tide turns */
+    function drawTideFx() {
+      const fx = R.tideFx;
+      if (!fx || fx.t <= 0) return;
+      const dur = 1.7;
+      const p = TL.clamp(1 - fx.t / dur, 0, 1);          // 0 → 1 over the beat
+      const k = Math.min(1, p * 1.9);
+      const e = 1 - Math.pow(1 - k, 3);                   // ease-out sweep
+      const a = p > 0.72 ? TL.clamp((1 - p) / 0.28, 0, 1) : 1;
+      const lvl = fx.dir > 0 ? e : 1 - e;                 // 0 = dry, 1 = full surge
+      const water = R.h * 0.55 * lvl;
+      const y = R.h - water;
+      ctx.save();
+      /* whole-screen grade so the beat is felt even when looking at the HUD */
+      ctx.fillStyle = fx.dir > 0
+        ? `rgba(28,110,150,${0.20 * a})`
+        : `rgba(120,190,180,${0.13 * a})`;
+      ctx.fillRect(0, 0, R.w, R.h);
+      /* the sheet of water standing over the map */
+      if (water > 1) {
+        const g = ctx.createLinearGradient(0, y - 40, 0, R.h);
+        g.addColorStop(0, `rgba(120,215,235,${0.05 * a})`);
+        g.addColorStop(0.35, `rgba(52,150,190,${0.34 * a})`);
+        g.addColorStop(1, `rgba(18,72,102,${0.55 * a})`);
+        ctx.fillStyle = g;
+        ctx.fillRect(0, y - 40, R.w, water + 40);
+        /* foam line riding the surge */
+        ctx.strokeStyle = `rgba(236,254,255,${0.55 * a})`;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        for (let x = 0; x <= R.w; x += 14) {
+          const yy = y + Math.sin(x * 0.021 + R.time * 5) * 5 + Math.sin(x * 0.006 - R.time * 2) * 4;
+          if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+        }
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(255,255,255,${0.22 * a})`;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        for (let x = 0; x <= R.w; x += 14) {
+          const yy = y + 9 + Math.sin(x * 0.017 - R.time * 3) * 6;
+          if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    R.flashTide = function (dir) {
+      R.tideFx = { t: 1.5, dir: dir || 1 };
+    };
+
+    /* ---------- minimap ---------- */
+    const MINI_COL = {
+      deep: '#123f57', shallow: '#287a99', flat: '#d9c493',
+      plain: '#5e9a56', forest: '#3e7a4c', mountain: '#8d8a82'
+    };
+    R.miniRect = null;
+
+    function drawMinimap(state) {
+      const W = state.W, H = state.H;
+      const box = Math.round(TL.clamp(Math.min(R.w, R.h) * 0.21, 92, 132));
+      const pad = 10;
+      const x0 = R.w - box - pad, y0 = R.h - box - pad;
+      const cell = box / Math.max(W, H);
+      const mw = cell * W, mh = cell * H;
+      R.miniRect = { x: x0, y: y0, w: box, h: box, cell, ox: x0 + (box - mw) / 2, oy: y0 + (box - mh) / 2 };
+
+      ctx.save();
+      ctx.beginPath();
+      const rr = 10;
+      ctx.moveTo(x0 + rr, y0);
+      ctx.arcTo(x0 + box, y0, x0 + box, y0 + box, rr);
+      ctx.arcTo(x0 + box, y0 + box, x0, y0 + box, rr);
+      ctx.arcTo(x0, y0 + box, x0, y0, rr);
+      ctx.arcTo(x0, y0, x0 + box, y0, rr);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(4,20,28,0.82)';
+      ctx.fill();
+      ctx.save();
+      ctx.clip();
+      for (const t of state.tiles) {
+        const seen = TL.exploredBy(state, state.player, t.x, t.y);
+        ctx.fillStyle = seen ? (MINI_COL[t.t] || '#4a6a5c') : '#16303d';
+        ctx.fillRect(R.miniRect.ox + t.x * cell, R.miniRect.oy + t.y * cell, cell + 0.6, cell + 0.6);
+      }
+      /* cities and units */
+      for (const t of state.tiles) {
+        if (!t.city) continue;
+        if (!TL.exploredBy(state, state.player, t.x, t.y)) continue;
+        const F = state.factions[t.owner];
+        ctx.fillStyle = F ? F.color : '#fff';
+        const s = Math.max(2.5, cell * 0.92);
+        ctx.fillRect(R.miniRect.ox + t.x * cell - s / 2 + cell / 2, R.miniRect.oy + t.y * cell - s / 2 + cell / 2, s, s);
+      }
+      for (const u of state.units) {
+        if (!TL.exploredBy(state, state.player, u.x, u.y)) continue;
+        const F = state.factions[u.owner];
+        ctx.fillStyle = F ? F.color : '#fff';
+        const s = Math.max(1.6, cell * 0.55);
+        ctx.beginPath();
+        ctx.arc(R.miniRect.ox + u.x * cell + cell / 2, R.miniRect.oy + u.y * cell + cell / 2, s / 2, 0, 6.29);
+        ctx.fill();
+      }
+      /* what the camera is looking at */
+      const z = R.cam.z;
+      const inv = (sx, sy) => {
+        const u = (sx - R.cam.x) / z, v = (sy - R.cam.y) / z;
+        const fx = u / TL.TW + v / TL.TH;
+        const fy = v / TL.TH - u / TL.TW;
+        return [R.miniRect.ox + fx * cell, R.miniRect.oy + fy * cell];
+      };
+      const quad = [inv(0, 0), inv(R.w, 0), inv(R.w, R.h), inv(0, R.h)];
+      ctx.strokeStyle = 'rgba(150,240,255,0.75)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      quad.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(120,220,235,0.30)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+    }
+
     R.render = function (state) {
       if (!state) return;
       R.state = state;
@@ -849,7 +1341,9 @@
       }
       drawFogLayer(state);
       drawOverlays(state);
+      drawTideFx();
       drawFloatsAndParticles();
+      drawMinimap(state);
       ctx.restore();
     };
 

@@ -58,6 +58,12 @@
   .tide.high .dot{background:#79d6ff;box-shadow:0 0 12px #79d6ff}
   .tide.warn{color:#ffca82;border-color:rgba(255,186,100,.5)}
   .tide.warn .dot{background:#ffb45c;box-shadow:0 0 12px #ffb45c}
+  .pips{display:flex;gap:3px;margin-left:2px}
+  .pips i{width:5px;height:9px;border-radius:2px;background:rgba(255,255,255,.13);
+    border:1px solid transparent;transition:background .25s,transform .25s}
+  .pips i.dry{background:rgba(232,205,140,.32)}
+  .pips i.wet{background:rgba(110,180,214,.32)}
+  .pips i.now{transform:scaleY(1.45);background:#eaffff;box-shadow:0 0 8px rgba(160,240,255,.75)}
 
   .hud-right{display:flex;justify-content:flex-end;align-items:center;gap:8px}
   .icon-btn{width:36px;height:36px;border-radius:11px;border:1px solid var(--line);
@@ -169,6 +175,13 @@
     display:grid;place-items:center;flex:0 0 auto;margin-top:1px}
   .rule b{display:block;font-size:13px;margin-bottom:2px}
   .rule p{margin:0;font-size:12.5px;line-height:1.5;color:#b7d6da}
+  .rule p + p{margin-top:6px}
+  .tide-strip{display:flex;align-items:center;gap:3px;margin-top:8px;flex-wrap:wrap}
+  .tide-strip .ts{width:22px;height:16px;border-radius:3px;display:grid;place-items:center;
+    font-size:9.5px;font-weight:900;letter-spacing:0}
+  .ts.dry{background:rgba(232,205,140,.22);color:#f0d7a0;border:1px solid rgba(232,205,140,.42)}
+  .ts.wet{background:rgba(96,176,214,.22);color:#a9e2ff;border:1px solid rgba(96,176,214,.45)}
+  .ts-note{margin-left:6px;font-size:11px;color:#8fb4bd;line-height:1.35;flex:1 1 140px}
   .kbd{display:inline-block;padding:1px 6px;border-radius:5px;border:1px solid var(--line);
     background:rgba(255,255,255,.06);font-size:11px;font-weight:700}
 
@@ -182,9 +195,10 @@
   .result.draw{color:var(--gold)}
 
   #toast{position:absolute;top:78px;left:50%;transform:translate(-50%,-8px);z-index:55;
-    padding:9px 16px;border-radius:999px;background:rgba(6,26,35,.92);border:1px solid var(--line);
+    padding:9px 16px;border-radius:14px;background:rgba(6,26,35,.92);border:1px solid var(--line);
     font-size:12px;font-weight:700;letter-spacing:.04em;opacity:0;pointer-events:none;
-    transition:opacity .25s,transform .25s;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
+    transition:opacity .25s,transform .25s;white-space:normal;max-width:min(560px,88vw);
+    line-height:1.45;text-align:center}
   #toast.show{opacity:1;transform:translate(-50%,0)}
 
   .hidden{display:none !important}
@@ -221,7 +235,13 @@
     </div>
     <div class="hud-mid">
       <div class="turn" id="turnLabel">TURN 1 / 30</div>
-      <div class="tide" id="tidePill"><span class="dot"></span><span id="tideText">LOW TIDE</span></div>
+      <div class="tide" id="tidePill">
+        <span class="dot"></span>
+        <span id="tideText">LOW TIDE</span>
+        <span class="pips" id="tidePips">
+          <i></i><i></i><i></i><i></i><i></i><i></i>
+        </span>
+      </div>
     </div>
     <div class="hud-right">
       <button class="icon-btn" id="btnTech" title="Technology (T)">⌬</button>
@@ -268,12 +288,13 @@
     <div class="title-wrap">
       <div class="logo">TIDELANDS</div>
       <div class="tag">A tiny 4X · the sea takes a turn</div>
-      <p class="lede">Three tribes wake on one archipelago. Every three turns the ocean inhales —
+      <p class="lede">Four tribes wake on one archipelago. Every three turns the ocean inhales —
         sand bridges vanish, low ground drowns, and whatever is standing on it goes with the water.</p>
       <div class="tribes">
         <span class="chip"><i style="background:#45d9cd"></i>Tideborn</span>
         <span class="chip"><i style="background:#ff7d5c"></i>Coral Kin</span>
         <span class="chip"><i style="background:#f2c14e"></i>Dune Wardens</span>
+        <span class="chip"><i style="background:#b7a4f5"></i>Mist Walkers</span>
       </div>
       <div class="title-actions">
         <button class="btn primary" id="btnNew">New campaign</button>
@@ -305,8 +326,13 @@
           <p>Each city pays 2 stars a turn. Spend them on units or technology. Capture villages to grow your income.</p></div></div>
         <div class="rule"><span class="num">2</span><div><b>Move, then strike</b>
           <p>Tap a unit, tap a lit tile to move. After moving you can still attack anything in range. Melee defenders hit back.</p></div></div>
-        <div class="rule"><span class="num">3</span><div><b>The tide is the third player</b>
-          <p>Every three turns the water rises. Sand tiles flood and any unit standing on one drowns. When it falls, tide pools pay +2 stars.</p></div></div>
+        <div class="rule"><span class="num">3</span><div><b>The tide is the clock, not the weather</b>
+          <p>Shallow sand is the only land route between islands. For 3 turns it is a bridge; for the next 3 it is open sea.
+             So the map alternates between <i>everyone can reach everyone</i> and <i>every island fights alone</i>.</p>
+          <p class="tide-strip"><span class="ts dry">3</span><span class="ts dry">2</span><span class="ts dry">1</span><span class="ts wet">1</span><span class="ts wet">2</span><span class="ts wet">3</span>
+             <span class="ts-note">dry → flooded → dry, forever. Sand bridges open on the left, gone on the right.</span></p>
+          <p>Use the dry window to cross and grab tide pools (+2★ each). Units left on sand when it floods drown.
+             Use the flooded window to heal and build — nothing can walk to you, and resting in a city heals 2 HP faster while the sea is in.</p></div></div>
         <div class="rule"><span class="num">4</span><div><b>Win in 30 turns</b>
           <p>Take every enemy city, or hold the highest score when the last turn ends. Score = cities, units, stars and tech.</p></div></div>
       </div>
@@ -322,6 +348,7 @@
 
 <script src="js/00-core.js"></script>
 <script src="js/10-data.js"></script>
+<script src="js/15-tex.js"></script>
 <script src="js/20-world.js"></script>
 <script src="js/40-game.js"></script>
 <script src="js/50-render.js"></script>

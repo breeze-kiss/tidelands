@@ -15,6 +15,7 @@
       turnLabel: $('turnLabel'),
       tidePill: $('tidePill'),
       tideText: $('tideText'),
+      tidePips: $('tidePips'),
       log: $('log'),
       unitCard: $('unitCard'),
       uName: $('uName'),
@@ -96,17 +97,30 @@
       el.turnLabel.textContent = `TURN ${Math.min(s.turn, s.maxTurns)} / ${s.maxTurns}`;
 
       el.tidePill.classList.remove('high', 'warn');
+      const pips = el.tidePips ? Array.from(el.tidePips.children) : [];
+      const period = (TL.CONFIG && TL.CONFIG.tidePeriod) || 3;
+      let slot = 0;
       if (s.tide === 'low') {
+        slot = Math.max(0, period - s.tideLeft);
         if (s.tideLeft <= 1) {
-          el.tideText.textContent = 'HIGH TIDE NEXT TURN';
+          el.tideText.textContent = 'SEA RISES NEXT TURN';
           el.tidePill.classList.add('warn');
         } else {
-          el.tideText.textContent = `LOW TIDE · FLOODS IN ${s.tideLeft}`;
+          el.tideText.textContent = `LOW TIDE · RISES IN ${s.tideLeft}`;
         }
       } else {
-        el.tideText.textContent = `HIGH TIDE · CLEARS IN ${s.tideLeft}`;
+        slot = period + Math.max(0, period - s.tideLeft);
+        if (s.tideLeft <= 1) {
+          el.tideText.textContent = 'SEA FALLS NEXT TURN';
+        } else {
+          el.tideText.textContent = `HIGH TIDE · FALLS IN ${s.tideLeft}`;
+        }
         el.tidePill.classList.add('high');
       }
+      pips.forEach((p, i) => {
+        p.className = i < period ? 'dry' : 'wet';
+        if (i === slot) p.classList.add('now');
+      });
 
       const lines = s.log.slice(-4);
       el.log.innerHTML = lines.map((l, i) => {

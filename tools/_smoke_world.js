@@ -16,7 +16,7 @@ const counts = { deep: 0, flat: 0, plain: 0, forest: 0, mountain: 0, total: 0 };
 let minStarts = 99, maxStarts = 0, villages = 0, pool = 0, maps = 40;
 let minCapDist = 99, closeCaps = 0, nearVillages = 0;
 for (let s = 0; s < maps; s++) {
-  const w = TL.generateWorld(1000 + s * 7919, 3);
+  const w = TL.generateWorld(1000 + s * 7919, 4);
   for (const t of w.tiles) { counts[t.t]++; counts.total++; if (t.pool) pool++; }
   minStarts = Math.min(minStarts, w.starts.length);
   maxStarts = Math.max(maxStarts, w.starts.length);

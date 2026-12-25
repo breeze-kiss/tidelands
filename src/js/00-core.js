@@ -55,7 +55,7 @@
   TL.Camera = function () {
     return {
       x: 0, y: 0, z: 1,
-      minZ: 0.55, maxZ: 2.0,
+      minZ: 0.34, maxZ: 2.0,
       center(viewW, viewH, W, H) {
         this.x = viewW / 2;
         this.y = viewH / 2 - (((W + H - 2) * TL.TH) / 4) * this.z + 30;

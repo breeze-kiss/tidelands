@@ -117,6 +117,38 @@
       }
     }
 
+    /* smooth the coastline once: kills the checkerboard speckle the noise leaves */
+    {
+      const snap = tiles.map((t) => t.t);
+      const landAt = (x, y) => {
+        if (x < 0 || y < 0 || x >= W || y >= H) return false;
+        return snap[y * W + x] !== 'deep';
+      };
+      for (const t of tiles) {
+        let landN = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (!dx && !dy) continue;
+            if (landAt(t.x + dx, t.y + dy)) landN++;
+          }
+        }
+        const land = snap[t.y * W + t.x] !== 'deep';
+        if (!land && landN >= 5) t.t = 'flat';
+        else if (land && landN <= 1) t.t = 'deep';
+      }
+    }
+
+    /* sand belongs to the coast: an inland flat is just low grass */
+    for (const t of tiles) {
+      if (t.t !== 'flat') continue;
+      let waterN = 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+        const o = at(t.x + dx, t.y + dy);
+        if (!o || o.t === 'deep') waterN++;
+      }
+      if (!waterN) t.t = 'plain';
+    }
+
     /* tide pools on some flats */
     for (const t of tiles) {
       if (t.t === 'flat' && rng() < 0.3) t.pool = true;
@@ -232,11 +264,12 @@
         if (tryVillage(t)) placed++;
       }
     }
-    /* scattered neutral villages */
+    /* scattered neutral villages, scaled to map area so big seas stay worth sailing */
+    const scatterTarget = Math.max(5, Math.round((5 * W * H) / 289) + (factionCount - 3) * 2);
     const scattered = tiles.filter((t) => t.t === 'plain' && !t.village).sort(() => rng() - 0.5);
     let placed = 0;
     for (const t of scattered) {
-      if (placed >= 5) break;
+      if (placed >= scatterTarget) break;
       if (tryVillage(t)) placed++;
     }
 

@@ -18,23 +18,23 @@
   /* attack/defence are relative; damage = 4.5 * atk^2 / (atk + def) */
   TL.UNITS = {
     warrior: {
-      name: 'Warrior', cost: 2, atk: 3, def: 3, hp: 10, move: 1, range: 1, tech: null,
+      name: 'Warrior', cost: 2, atk: 3, def: 3, hp: 10, move: 2, range: 1, tech: null,
       blurb: 'Cheap, balanced, always available.'
     },
     archer: {
-      name: 'Archer', cost: 3, atk: 2, def: 2, hp: 10, move: 1, range: 2, tech: 'archery',
+      name: 'Archer', cost: 3, atk: 2, def: 2, hp: 10, move: 2, range: 2, tech: 'archery',
       blurb: 'Strikes from two tiles. Melee cannot answer.'
     },
     defender: {
-      name: 'Defender', cost: 3, atk: 1.5, def: 4, hp: 15, move: 1, range: 1, tech: 'fortify',
+      name: 'Defender', cost: 3, atk: 1.5, def: 4, hp: 15, move: 2, range: 1, tech: 'fortify',
       blurb: 'A wall with a spear. Holds cities.'
     },
     rider: {
-      name: 'Rider', cost: 5, atk: 3.5, def: 1, hp: 10, move: 2, range: 1, tech: 'riding',
-      blurb: 'Two tiles a turn. Raids and escapes.'
+      name: 'Rider', cost: 5, atk: 3.5, def: 1, hp: 10, move: 3, range: 1, tech: 'riding',
+      blurb: 'Three tiles a turn. Raids and escapes.'
     },
     catapult: {
-      name: 'Catapult', cost: 8, atk: 3.5, def: 1, hp: 10, move: 1, range: 3, tech: 'siege',
+      name: 'Catapult', cost: 8, atk: 3.5, def: 1, hp: 10, move: 2, range: 3, tech: 'siege',
       blurb: 'Range 3. Cannot move and fire in one turn.'
     }
   };
@@ -52,18 +52,19 @@
   TL.TRIBES = [
     { name: 'Tideborn', color: '#45d9cd', dark: '#0e6f76', ink: '#02282c', home: 'Pearl Harbour' },
     { name: 'Coral Kin', color: '#ff7d5c', dark: '#8e2f1d', ink: '#2a0b05', home: 'Ember Cay' },
-    { name: 'Dune Wardens', color: '#f2c14e', dark: '#7d5c11', ink: '#2a2005', home: 'Sunken Gate' }
+    { name: 'Dune Wardens', color: '#f2c14e', dark: '#7d5c11', ink: '#2a2005', home: 'Sunken Gate' },
+    { name: 'Mist Walkers', color: '#b7a4f5', dark: '#4b3596', ink: '#1b1138', home: 'Pale Reach' }
   ];
 
   TL.CONFIG = {
-    W: 17,
-    H: 17,
-    factions: 3,
+    W: 25,
+    H: 25,
+    factions: 4,
     tidePeriod: 3,
     maxTurns: 30,
     startStars: 5,
-    visionUnit: 4,
-    visionCity: 5,
+    visionUnit: 5,
+    visionCity: 6,
     cityIncome: 2
   };
 
