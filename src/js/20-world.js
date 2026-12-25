@@ -88,6 +88,35 @@
       if (landN === 0) t.t = 'flat';
     }
 
+    /* keep mountain ranges short so they read as ridges, not as walled-off plains */
+    {
+      const seenM = new Uint8Array(W * H);
+      for (let i = 0; i < tiles.length; i++) {
+        const t0 = tiles[i];
+        if (t0.t !== 'mountain' || seenM[i]) continue;
+        const group = [];
+        const st = [i];
+        seenM[i] = 1;
+        while (st.length) {
+          const cur = st.pop();
+          group.push(cur);
+          const cx = cur % W, cy = (cur / W) | 0;
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const o = at(cx + dx, cy + dy);
+            if (!o || o.t !== 'mountain') continue;
+            const oi = o.y * W + o.x;
+            if (seenM[oi]) continue;
+            seenM[oi] = 1;
+            st.push(oi);
+          }
+        }
+        for (let k = 5; k < group.length; k++) {
+          const o = tiles[group[k]];
+          o.t = rng() < 0.5 ? 'forest' : 'plain';
+        }
+      }
+    }
+
     /* tide pools on some flats */
     for (const t of tiles) {
       if (t.t === 'flat' && rng() < 0.3) t.pool = true;
