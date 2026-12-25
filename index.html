@@ -2008,7 +2008,9 @@
           const o = TL.tileAt(state, t.x + dx, t.y + dy);
           if (!o || TL.isWater(state, o)) { coastal = true; break; }
         }
-        const depth = coastal ? (t.t === 'mountain' ? 20 : 13) * z : 0;
+        /* mountains carry their own volume in the sprite; a dark skirt under them
+           read as a slate slab floating on the water */
+        const depth = coastal && t.t !== 'mountain' ? 13 * z : 0;
         if (depth > 0) {
           const left = [[c.x - hw, c.y], [c.x, c.y + hh], [c.x, c.y + hh + depth], [c.x - hw, c.y + depth]];
           const right = [[c.x + hw, c.y], [c.x, c.y + hh], [c.x, c.y + hh + depth], [c.x + hw, c.y + depth]];
