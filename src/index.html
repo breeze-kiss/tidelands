@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#06171f">
+<title>TIDELANDS — a tiny 4X where the sea takes its turn</title>
+<style>
+  :root{
+    --ink:#04141b;
+    --deep:#061a24;
+    --panel:rgba(8,32,43,.86);
+    --panel-solid:#0a2733;
+    --line:rgba(120,226,220,.18);
+    --line-strong:rgba(120,226,220,.38);
+    --text:#e8f6f6;
+    --muted:#8fb3bb;
+    --accent:#5fe3d4;
+    --accent-ink:#032a2a;
+    --gold:#f6d365;
+    --coral:#ff8a70;
+    --shadow:0 18px 50px rgba(0,0,0,.45);
+    --r:16px;
+    --safe-b:env(safe-area-inset-bottom,0px);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--ink);color:var(--text);
+    font-family:"Segoe UI",Inter,system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif}
+  #stage{position:fixed;inset:0;overflow:hidden}
+  canvas#game{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+  canvas#game:active{cursor:grabbing}
+
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);
+    box-shadow:var(--shadow);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+
+  /* ---------- HUD ---------- */
+  #hud{position:absolute;top:0;left:0;right:0;padding:14px 18px;display:grid;
+    grid-template-columns:1fr auto 1fr;align-items:start;gap:12px;pointer-events:none;z-index:20}
+  #hud > *{pointer-events:auto}
+  .hud-left{display:flex;align-items:center;gap:10px}
+  .crest{width:34px;height:34px;border-radius:10px;background:var(--accent);
+    box-shadow:0 0 0 1px rgba(255,255,255,.2) inset,0 6px 18px rgba(0,0,0,.35);
+    position:relative;flex:0 0 auto}
+  .crest::after{content:"";position:absolute;inset:9px;border:2px solid rgba(3,42,42,.75);
+    transform:rotate(45deg);border-radius:2px}
+  .tribe{font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);font-weight:700}
+  .stars{display:flex;align-items:baseline;gap:6px;font-size:20px;font-weight:800;line-height:1.1}
+  .stars .star{color:var(--gold);font-size:16px;text-shadow:0 0 14px rgba(246,211,101,.5)}
+  .stars .income{font-size:12px;font-weight:700;color:var(--accent);opacity:.9}
+
+  .hud-mid{display:flex;flex-direction:column;align-items:center;gap:7px;padding-top:2px}
+  .turn{font-size:11px;letter-spacing:.22em;color:var(--muted);font-weight:700}
+  .tide{display:flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;
+    border:1px solid var(--line);background:rgba(5,24,32,.7);font-size:11px;font-weight:800;
+    letter-spacing:.16em;text-transform:uppercase;white-space:nowrap;transition:border-color .3s,color .3s}
+  .tide .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 10px var(--accent)}
+  .tide.high{color:#a9e6ff;border-color:rgba(140,220,255,.45)}
+  .tide.high .dot{background:#79d6ff;box-shadow:0 0 12px #79d6ff}
+  .tide.warn{color:#ffca82;border-color:rgba(255,186,100,.5)}
+  .tide.warn .dot{background:#ffb45c;box-shadow:0 0 12px #ffb45c}
+
+  .hud-right{display:flex;justify-content:flex-end;align-items:center;gap:8px}
+  .icon-btn{width:36px;height:36px;border-radius:11px;border:1px solid var(--line);
+    background:rgba(8,32,43,.8);color:var(--text);font-size:15px;font-weight:700;cursor:pointer;
+    display:grid;place-items:center;transition:transform .12s,border-color .2s,background .2s}
+  .icon-btn:hover{border-color:var(--line-strong);background:rgba(16,54,68,.9)}
+  .icon-btn:active{transform:scale(.94)}
+  .icon-btn.off{opacity:.45}
+  .end-btn{border:none;border-radius:12px;padding:10px 18px;font-size:12px;font-weight:900;
+    letter-spacing:.14em;text-transform:uppercase;background:var(--accent);color:var(--accent-ink);
+    cursor:pointer;box-shadow:0 8px 24px rgba(95,227,212,.25);transition:transform .12s,filter .2s}
+  .end-btn:hover{filter:brightness(1.06)}
+  .end-btn:active{transform:scale(.965)}
+  .end-btn:disabled{opacity:.4;cursor:default;transform:none;box-shadow:none}
+
+  /* ---------- log ---------- */
+  #log{position:absolute;left:18px;bottom:calc(120px + var(--safe-b));width:min(360px,54vw);
+    display:flex;flex-direction:column;gap:4px;pointer-events:none;z-index:15}
+  #log .line{font-size:12px;line-height:1.35;color:rgba(220,245,245,.82);
+    text-shadow:0 1px 3px rgba(0,0,0,.9);opacity:.9}
+  #log .line.dim{opacity:.5}
+
+  /* ---------- unit card ---------- */
+  #unitCard{position:absolute;left:18px;bottom:calc(18px + var(--safe-b));width:280px;padding:12px;
+    z-index:25;transition:transform .22s ease,opacity .22s ease}
+  #unitCard.hidden{transform:translateY(14px);opacity:0;pointer-events:none}
+  .card-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px}
+  .card-head b{font-size:15px;letter-spacing:.02em}
+  .card-head span{font-size:11px;color:var(--muted);font-weight:700;letter-spacing:.06em}
+  .hp{height:6px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden;margin-bottom:10px}
+  .hp i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#6fe08a,#a8e86a);
+    border-radius:99px;transition:width .25s}
+  .hp i.low{background:linear-gradient(90deg,#ff6b52,#ffb45c)}
+  .card-actions{display:flex;gap:8px}
+  .card-actions button{flex:1;border:1px solid var(--line);background:rgba(255,255,255,.05);
+    color:var(--text);border-radius:9px;padding:8px 10px;font-size:12px;font-weight:700;cursor:pointer}
+  .card-actions button:hover{border-color:var(--line-strong);background:rgba(255,255,255,.09)}
+
+  /* ---------- bottom sheet ---------- */
+  .sheet{position:absolute;left:50%;transform:translateX(-50%) translateY(20px);bottom:calc(16px + var(--safe-b));
+    width:min(720px,calc(100vw - 24px));max-height:min(58vh,520px);overflow:auto;padding:16px;
+    z-index:40;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
+  .sheet.show{opacity:1;pointer-events:auto;transform:translateX(-50%) translateY(0)}
+  .sheet-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}
+  .sheet-title{font-size:17px;font-weight:800;letter-spacing:.02em}
+  .sheet-sub{font-size:12px;color:var(--muted);margin-top:3px}
+  .close-x{width:30px;height:30px;border-radius:9px;border:1px solid var(--line);background:transparent;
+    color:var(--muted);cursor:pointer;font-size:15px;line-height:1}
+  .close-x:hover{color:var(--text);border-color:var(--line-strong)}
+
+  .unit-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+  .unit-opt{border:1px solid var(--line);background:rgba(255,255,255,.04);border-radius:11px;
+    padding:10px;text-align:left;color:var(--text);cursor:pointer;transition:border-color .15s,background .15s}
+  .unit-opt:hover{border-color:var(--line-strong);background:rgba(255,255,255,.08)}
+  .unit-opt.locked{opacity:.42;cursor:not-allowed}
+  .unit-opt.broke{opacity:.55}
+  .unit-opt .row{display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+  .unit-opt b{font-size:13px}
+  .unit-opt .cost{color:var(--gold);font-weight:800;font-size:12px}
+  .unit-opt .role{font-size:11px;color:var(--muted);margin-top:3px;line-height:1.3}
+
+  .tech-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
+  .tech{border:1px solid var(--line);background:rgba(255,255,255,.04);border-radius:11px;padding:11px;
+    cursor:pointer;transition:border-color .15s,background .15s}
+  .tech:hover{border-color:var(--line-strong);background:rgba(255,255,255,.08)}
+  .tech.known{border-color:rgba(95,227,212,.5);background:rgba(95,227,212,.08);cursor:default}
+  .tech.locked{opacity:.45;cursor:not-allowed}
+  .tech .row{display:flex;justify-content:space-between;align-items:baseline}
+  .tech b{font-size:13px}
+  .tech .cost{font-size:12px;font-weight:800;color:var(--gold)}
+  .tech .blurb{font-size:11px;color:var(--muted);margin-top:4px;line-height:1.35}
+
+  /* ---------- overlays ---------- */
+  .overlay{position:absolute;inset:0;z-index:60;display:grid;place-items:center;padding:20px;
+    background:radial-gradient(120% 95% at 50% 42%,rgba(3,16,22,.72) 0%,rgba(3,15,21,.86) 55%,rgba(2,10,14,.96) 100%);
+    opacity:1;transition:opacity .3s}
+  .overlay.hidden{opacity:0;pointer-events:none}
+  #stage.title-open #hud,#stage.title-open #log{opacity:0;pointer-events:none}
+  #hud,#log{transition:opacity .35s}
+  .title-wrap{width:min(560px,92vw);text-align:center}
+  .logo{font-size:clamp(42px,9vw,74px);font-weight:900;letter-spacing:.14em;line-height:.95;
+    background:linear-gradient(180deg,#eaffff 10%,#6fe6d9 55%,#2e9fb0 100%);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+    filter:drop-shadow(0 10px 30px rgba(60,200,210,.25))}
+  .tag{margin-top:10px;font-size:clamp(12px,2.4vw,14px);letter-spacing:.12em;color:#a7cdd4;
+    text-transform:uppercase;font-weight:700}
+  .lede{margin:16px auto 0;max-width:430px;font-size:13.5px;line-height:1.6;color:#c9e5e8}
+  .tribes{display:flex;justify-content:center;gap:8px;margin:18px 0 4px;flex-wrap:wrap}
+  .chip{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:800;letter-spacing:.1em;
+    text-transform:uppercase;color:#cfe9ec;padding:7px 11px;border-radius:999px;
+    border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04)}
+  .chip i{width:8px;height:8px;border-radius:50%;display:block}
+  .title-actions{display:flex;flex-direction:column;gap:9px;margin-top:22px;align-items:center}
+  .btn{border:none;border-radius:12px;padding:13px 26px;font-size:13px;font-weight:900;
+    letter-spacing:.14em;text-transform:uppercase;cursor:pointer;min-width:220px;transition:transform .12s,filter .2s}
+  .btn:active{transform:scale(.97)}
+  .btn.primary{background:var(--accent);color:var(--accent-ink);box-shadow:0 12px 32px rgba(95,227,212,.28)}
+  .btn.ghost{background:rgba(255,255,255,.05);color:var(--text);border:1px solid var(--line)}
+  .btn.ghost:hover{border-color:var(--line-strong)}
+  .foot{margin-top:18px;font-size:11px;color:#6f959d;letter-spacing:.06em}
+
+  .modal{width:min(620px,92vw);max-height:86vh;overflow:auto;padding:22px}
+  .modal h2{margin:0 0 4px;font-size:22px;letter-spacing:.04em}
+  .modal .sub{color:var(--muted);font-size:12px;margin-bottom:14px}
+  .rules{display:flex;flex-direction:column;gap:12px;margin:14px 0 4px}
+  .rule{display:flex;gap:11px;align-items:flex-start}
+  .rule .num{width:22px;height:22px;border-radius:7px;background:rgba(95,227,212,.14);
+    border:1px solid rgba(95,227,212,.35);color:var(--accent);font-size:11px;font-weight:900;
+    display:grid;place-items:center;flex:0 0 auto;margin-top:1px}
+  .rule b{display:block;font-size:13px;margin-bottom:2px}
+  .rule p{margin:0;font-size:12.5px;line-height:1.5;color:#b7d6da}
+  .kbd{display:inline-block;padding:1px 6px;border-radius:5px;border:1px solid var(--line);
+    background:rgba(255,255,255,.06);font-size:11px;font-weight:700}
+
+  .score-table{width:100%;border-collapse:collapse;margin:6px 0 16px}
+  .score-table td{padding:9px 4px;border-bottom:1px solid rgba(255,255,255,.07);font-size:13px}
+  .score-table td:last-child{text-align:right;font-weight:800;color:var(--accent)}
+  .score-table tr.me td{color:#fff}
+  .result{font-size:clamp(30px,7vw,46px);font-weight:900;letter-spacing:.08em;margin:2px 0 6px}
+  .result.win{color:var(--accent)}
+  .result.lose{color:var(--coral)}
+  .result.draw{color:var(--gold)}
+
+  #toast{position:absolute;top:78px;left:50%;transform:translate(-50%,-8px);z-index:55;
+    padding:9px 16px;border-radius:999px;background:rgba(6,26,35,.92);border:1px solid var(--line);
+    font-size:12px;font-weight:700;letter-spacing:.04em;opacity:0;pointer-events:none;
+    transition:opacity .25s,transform .25s;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+
+  .hidden{display:none !important}
+  .fade{opacity:0 !important;pointer-events:none !important}
+
+  @media (max-width:760px){
+    #hud{grid-template-columns:1fr auto;grid-template-areas:"left right" "mid mid";padding:10px 12px;gap:8px}
+    .hud-left{grid-area:left}
+    .hud-right{grid-area:right}
+    .hud-mid{grid-area:mid;flex-direction:row;justify-content:center;gap:10px;padding-top:0}
+    .crest{width:30px;height:30px}
+    .stars{font-size:18px}
+    .icon-btn{width:32px;height:32px;border-radius:9px}
+    .end-btn{padding:9px 13px;font-size:11px}
+    #log{left:12px;right:12px;width:auto;bottom:calc(96px + var(--safe-b))}
+    #log .line{font-size:11px}
+    #unitCard{left:12px;right:12px;width:auto;bottom:calc(12px + var(--safe-b))}
+    .sheet{bottom:0;width:100vw;max-height:62vh;border-radius:18px 18px 0 0;padding-bottom:calc(16px + var(--safe-b))}
+    .overlay{padding:14px}
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="game"></canvas>
+
+  <div id="hud">
+    <div class="hud-left">
+      <div class="crest" id="crest"></div>
+      <div>
+        <div class="tribe" id="tribeName">Tideborn</div>
+        <div class="stars"><span class="star">★</span><b id="starCount">5</b><span class="income" id="income">+2</span></div>
+      </div>
+    </div>
+    <div class="hud-mid">
+      <div class="turn" id="turnLabel">TURN 1 / 30</div>
+      <div class="tide" id="tidePill"><span class="dot"></span><span id="tideText">LOW TIDE</span></div>
+    </div>
+    <div class="hud-right">
+      <button class="icon-btn" id="btnTech" title="Technology (T)">⌬</button>
+      <button class="icon-btn" id="btnSound" title="Sound">♪</button>
+      <button class="icon-btn" id="btnHelp" title="How to play">?</button>
+      <button class="end-btn" id="btnEnd">End turn</button>
+    </div>
+  </div>
+
+  <div id="log"></div>
+
+  <div id="unitCard" class="panel hidden">
+    <div class="card-head"><b id="uName">Warrior</b><span id="uStats">3 atk · 3 def</span></div>
+    <div class="hp"><i id="uHp"></i></div>
+    <div class="card-actions">
+      <button id="btnHold">Hold position</button>
+      <button id="btnDone">Done</button>
+    </div>
+  </div>
+
+  <div id="citySheet" class="sheet panel">
+    <div class="sheet-head">
+      <div>
+        <div class="sheet-title" id="cityName">Pearl Harbour</div>
+        <div class="sheet-sub" id="citySub">Capital · +2 stars a turn</div>
+      </div>
+      <button class="close-x" id="cityClose">✕</button>
+    </div>
+    <div class="unit-grid" id="cityUnits"></div>
+  </div>
+
+  <div id="techSheet" class="sheet panel">
+    <div class="sheet-head">
+      <div>
+        <div class="sheet-title">Technology</div>
+        <div class="sheet-sub">Pay stars now, unlock the rest of the game.</div>
+      </div>
+      <button class="close-x" id="techClose">✕</button>
+    </div>
+    <div class="tech-grid" id="techGrid"></div>
+  </div>
+
+  <div id="title" class="overlay">
+    <div class="title-wrap">
+      <div class="logo">TIDELANDS</div>
+      <div class="tag">A tiny 4X · the sea takes a turn</div>
+      <p class="lede">Three tribes wake on one archipelago. Every three turns the ocean inhales —
+        sand bridges vanish, low ground drowns, and whatever is standing on it goes with the water.</p>
+      <div class="tribes">
+        <span class="chip"><i style="background:#45d9cd"></i>Tideborn</span>
+        <span class="chip"><i style="background:#ff7d5c"></i>Coral Kin</span>
+        <span class="chip"><i style="background:#f2c14e"></i>Dune Wardens</span>
+      </div>
+      <div class="title-actions">
+        <button class="btn primary" id="btnNew">New campaign</button>
+        <button class="btn ghost" id="btnContinue">Continue</button>
+        <button class="btn ghost" id="btnHow">How to play</button>
+      </div>
+      <div class="foot">30 turns · one archipelago · no install, no account</div>
+    </div>
+  </div>
+
+  <div id="endScreen" class="overlay hidden">
+    <div class="modal panel">
+      <div class="result" id="endTitle">VICTORY</div>
+      <div class="sub" id="endSub">The archipelago is yours.</div>
+      <table class="score-table" id="scoreTable"></table>
+      <div class="title-actions" style="margin-top:4px">
+        <button class="btn primary" id="btnAgain">Play again</button>
+        <button class="btn ghost" id="btnEndHelp">How to play</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="help" class="overlay hidden">
+    <div class="modal panel">
+      <h2>How to play</h2>
+      <div class="sub">Everything you need in about forty seconds.</div>
+      <div class="rules">
+        <div class="rule"><span class="num">1</span><div><b>Stars buy everything</b>
+          <p>Each city pays 2 stars a turn. Spend them on units or technology. Capture villages to grow your income.</p></div></div>
+        <div class="rule"><span class="num">2</span><div><b>Move, then strike</b>
+          <p>Tap a unit, tap a lit tile to move. After moving you can still attack anything in range. Melee defenders hit back.</p></div></div>
+        <div class="rule"><span class="num">3</span><div><b>The tide is the third player</b>
+          <p>Every three turns the water rises. Sand tiles flood and any unit standing on one drowns. When it falls, tide pools pay +2 stars.</p></div></div>
+        <div class="rule"><span class="num">4</span><div><b>Win in 30 turns</b>
+          <p>Take every enemy city, or hold the highest score when the last turn ends. Score = cities, units, stars and tech.</p></div></div>
+      </div>
+      <div class="title-actions">
+        <button class="btn primary" id="btnHelpClose">Got it</button>
+      </div>
+      <div class="foot"><span class="kbd">Space</span> end turn · <span class="kbd">Esc</span> close panels · drag to pan · wheel / pinch to zoom</div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+</div>
+
+<script src="js/00-core.js"></script>
+<script src="js/10-data.js"></script>
+<script src="js/20-world.js"></script>
+<script src="js/40-game.js"></script>
+<script src="js/50-render.js"></script>
+<script src="js/60-ui.js"></script>
+<script src="js/70-main.js"></script>
+</body>
+</html>

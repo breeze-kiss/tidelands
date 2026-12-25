@@ -1,0 +1,3050 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#06171f">
+<title>TIDELANDS — a tiny 4X where the sea takes its turn</title>
+<style>
+  :root{
+    --ink:#04141b;
+    --deep:#061a24;
+    --panel:rgba(8,32,43,.86);
+    --panel-solid:#0a2733;
+    --line:rgba(120,226,220,.18);
+    --line-strong:rgba(120,226,220,.38);
+    --text:#e8f6f6;
+    --muted:#8fb3bb;
+    --accent:#5fe3d4;
+    --accent-ink:#032a2a;
+    --gold:#f6d365;
+    --coral:#ff8a70;
+    --shadow:0 18px 50px rgba(0,0,0,.45);
+    --r:16px;
+    --safe-b:env(safe-area-inset-bottom,0px);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--ink);color:var(--text);
+    font-family:"Segoe UI",Inter,system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif}
+  #stage{position:fixed;inset:0;overflow:hidden}
+  canvas#game{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+  canvas#game:active{cursor:grabbing}
+
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);
+    box-shadow:var(--shadow);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+
+  /* ---------- HUD ---------- */
+  #hud{position:absolute;top:0;left:0;right:0;padding:14px 18px;display:grid;
+    grid-template-columns:1fr auto 1fr;align-items:start;gap:12px;pointer-events:none;z-index:20}
+  #hud > *{pointer-events:auto}
+  .hud-left{display:flex;align-items:center;gap:10px}
+  .crest{width:34px;height:34px;border-radius:10px;background:var(--accent);
+    box-shadow:0 0 0 1px rgba(255,255,255,.2) inset,0 6px 18px rgba(0,0,0,.35);
+    position:relative;flex:0 0 auto}
+  .crest::after{content:"";position:absolute;inset:9px;border:2px solid rgba(3,42,42,.75);
+    transform:rotate(45deg);border-radius:2px}
+  .tribe{font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);font-weight:700}
+  .stars{display:flex;align-items:baseline;gap:6px;font-size:20px;font-weight:800;line-height:1.1}
+  .stars .star{color:var(--gold);font-size:16px;text-shadow:0 0 14px rgba(246,211,101,.5)}
+  .stars .income{font-size:12px;font-weight:700;color:var(--accent);opacity:.9}
+
+  .hud-mid{display:flex;flex-direction:column;align-items:center;gap:7px;padding-top:2px}
+  .turn{font-size:11px;letter-spacing:.22em;color:var(--muted);font-weight:700}
+  .tide{display:flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;
+    border:1px solid var(--line);background:rgba(5,24,32,.7);font-size:11px;font-weight:800;
+    letter-spacing:.16em;text-transform:uppercase;white-space:nowrap;transition:border-color .3s,color .3s}
+  .tide .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 10px var(--accent)}
+  .tide.high{color:#a9e6ff;border-color:rgba(140,220,255,.45)}
+  .tide.high .dot{background:#79d6ff;box-shadow:0 0 12px #79d6ff}
+  .tide.warn{color:#ffca82;border-color:rgba(255,186,100,.5)}
+  .tide.warn .dot{background:#ffb45c;box-shadow:0 0 12px #ffb45c}
+
+  .hud-right{display:flex;justify-content:flex-end;align-items:center;gap:8px}
+  .icon-btn{width:36px;height:36px;border-radius:11px;border:1px solid var(--line);
+    background:rgba(8,32,43,.8);color:var(--text);font-size:15px;font-weight:700;cursor:pointer;
+    display:grid;place-items:center;transition:transform .12s,border-color .2s,background .2s}
+  .icon-btn:hover{border-color:var(--line-strong);background:rgba(16,54,68,.9)}
+  .icon-btn:active{transform:scale(.94)}
+  .icon-btn.off{opacity:.45}
+  .end-btn{border:none;border-radius:12px;padding:10px 18px;font-size:12px;font-weight:900;
+    letter-spacing:.14em;text-transform:uppercase;background:var(--accent);color:var(--accent-ink);
+    cursor:pointer;box-shadow:0 8px 24px rgba(95,227,212,.25);transition:transform .12s,filter .2s}
+  .end-btn:hover{filter:brightness(1.06)}
+  .end-btn:active{transform:scale(.965)}
+  .end-btn:disabled{opacity:.4;cursor:default;transform:none;box-shadow:none}
+
+  /* ---------- log ---------- */
+  #log{position:absolute;left:18px;bottom:calc(120px + var(--safe-b));width:min(360px,54vw);
+    display:flex;flex-direction:column;gap:4px;pointer-events:none;z-index:15}
+  #log .line{font-size:12px;line-height:1.35;color:rgba(220,245,245,.82);
+    text-shadow:0 1px 3px rgba(0,0,0,.9);opacity:.9}
+  #log .line.dim{opacity:.5}
+
+  /* ---------- unit card ---------- */
+  #unitCard{position:absolute;left:18px;bottom:calc(18px + var(--safe-b));width:280px;padding:12px;
+    z-index:25;transition:transform .22s ease,opacity .22s ease}
+  #unitCard.hidden{transform:translateY(14px);opacity:0;pointer-events:none}
+  .card-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px}
+  .card-head b{font-size:15px;letter-spacing:.02em}
+  .card-head span{font-size:11px;color:var(--muted);font-weight:700;letter-spacing:.06em}
+  .hp{height:6px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden;margin-bottom:10px}
+  .hp i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#6fe08a,#a8e86a);
+    border-radius:99px;transition:width .25s}
+  .hp i.low{background:linear-gradient(90deg,#ff6b52,#ffb45c)}
+  .card-actions{display:flex;gap:8px}
+  .card-actions button{flex:1;border:1px solid var(--line);background:rgba(255,255,255,.05);
+    color:var(--text);border-radius:9px;padding:8px 10px;font-size:12px;font-weight:700;cursor:pointer}
+  .card-actions button:hover{border-color:var(--line-strong);background:rgba(255,255,255,.09)}
+
+  /* ---------- bottom sheet ---------- */
+  .sheet{position:absolute;left:50%;transform:translateX(-50%) translateY(20px);bottom:calc(16px + var(--safe-b));
+    width:min(720px,calc(100vw - 24px));max-height:min(58vh,520px);overflow:auto;padding:16px;
+    z-index:40;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
+  .sheet.show{opacity:1;pointer-events:auto;transform:translateX(-50%) translateY(0)}
+  .sheet-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}
+  .sheet-title{font-size:17px;font-weight:800;letter-spacing:.02em}
+  .sheet-sub{font-size:12px;color:var(--muted);margin-top:3px}
+  .close-x{width:30px;height:30px;border-radius:9px;border:1px solid var(--line);background:transparent;
+    color:var(--muted);cursor:pointer;font-size:15px;line-height:1}
+  .close-x:hover{color:var(--text);border-color:var(--line-strong)}
+
+  .unit-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+  .unit-opt{border:1px solid var(--line);background:rgba(255,255,255,.04);border-radius:11px;
+    padding:10px;text-align:left;color:var(--text);cursor:pointer;transition:border-color .15s,background .15s}
+  .unit-opt:hover{border-color:var(--line-strong);background:rgba(255,255,255,.08)}
+  .unit-opt.locked{opacity:.42;cursor:not-allowed}
+  .unit-opt.broke{opacity:.55}
+  .unit-opt .row{display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+  .unit-opt b{font-size:13px}
+  .unit-opt .cost{color:var(--gold);font-weight:800;font-size:12px}
+  .unit-opt .role{font-size:11px;color:var(--muted);margin-top:3px;line-height:1.3}
+
+  .tech-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
+  .tech{border:1px solid var(--line);background:rgba(255,255,255,.04);border-radius:11px;padding:11px;
+    cursor:pointer;transition:border-color .15s,background .15s}
+  .tech:hover{border-color:var(--line-strong);background:rgba(255,255,255,.08)}
+  .tech.known{border-color:rgba(95,227,212,.5);background:rgba(95,227,212,.08);cursor:default}
+  .tech.locked{opacity:.45;cursor:not-allowed}
+  .tech .row{display:flex;justify-content:space-between;align-items:baseline}
+  .tech b{font-size:13px}
+  .tech .cost{font-size:12px;font-weight:800;color:var(--gold)}
+  .tech .blurb{font-size:11px;color:var(--muted);margin-top:4px;line-height:1.35}
+
+  /* ---------- overlays ---------- */
+  .overlay{position:absolute;inset:0;z-index:60;display:grid;place-items:center;padding:20px;
+    background:radial-gradient(120% 95% at 50% 42%,rgba(3,16,22,.72) 0%,rgba(3,15,21,.86) 55%,rgba(2,10,14,.96) 100%);
+    opacity:1;transition:opacity .3s}
+  .overlay.hidden{opacity:0;pointer-events:none}
+  #stage.title-open #hud,#stage.title-open #log{opacity:0;pointer-events:none}
+  #hud,#log{transition:opacity .35s}
+  .title-wrap{width:min(560px,92vw);text-align:center}
+  .logo{font-size:clamp(42px,9vw,74px);font-weight:900;letter-spacing:.14em;line-height:.95;
+    background:linear-gradient(180deg,#eaffff 10%,#6fe6d9 55%,#2e9fb0 100%);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+    filter:drop-shadow(0 10px 30px rgba(60,200,210,.25))}
+  .tag{margin-top:10px;font-size:clamp(12px,2.4vw,14px);letter-spacing:.12em;color:#a7cdd4;
+    text-transform:uppercase;font-weight:700}
+  .lede{margin:16px auto 0;max-width:430px;font-size:13.5px;line-height:1.6;color:#c9e5e8}
+  .tribes{display:flex;justify-content:center;gap:8px;margin:18px 0 4px;flex-wrap:wrap}
+  .chip{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:800;letter-spacing:.1em;
+    text-transform:uppercase;color:#cfe9ec;padding:7px 11px;border-radius:999px;
+    border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04)}
+  .chip i{width:8px;height:8px;border-radius:50%;display:block}
+  .title-actions{display:flex;flex-direction:column;gap:9px;margin-top:22px;align-items:center}
+  .btn{border:none;border-radius:12px;padding:13px 26px;font-size:13px;font-weight:900;
+    letter-spacing:.14em;text-transform:uppercase;cursor:pointer;min-width:220px;transition:transform .12s,filter .2s}
+  .btn:active{transform:scale(.97)}
+  .btn.primary{background:var(--accent);color:var(--accent-ink);box-shadow:0 12px 32px rgba(95,227,212,.28)}
+  .btn.ghost{background:rgba(255,255,255,.05);color:var(--text);border:1px solid var(--line)}
+  .btn.ghost:hover{border-color:var(--line-strong)}
+  .foot{margin-top:18px;font-size:11px;color:#6f959d;letter-spacing:.06em}
+
+  .modal{width:min(620px,92vw);max-height:86vh;overflow:auto;padding:22px}
+  .modal h2{margin:0 0 4px;font-size:22px;letter-spacing:.04em}
+  .modal .sub{color:var(--muted);font-size:12px;margin-bottom:14px}
+  .rules{display:flex;flex-direction:column;gap:12px;margin:14px 0 4px}
+  .rule{display:flex;gap:11px;align-items:flex-start}
+  .rule .num{width:22px;height:22px;border-radius:7px;background:rgba(95,227,212,.14);
+    border:1px solid rgba(95,227,212,.35);color:var(--accent);font-size:11px;font-weight:900;
+    display:grid;place-items:center;flex:0 0 auto;margin-top:1px}
+  .rule b{display:block;font-size:13px;margin-bottom:2px}
+  .rule p{margin:0;font-size:12.5px;line-height:1.5;color:#b7d6da}
+  .kbd{display:inline-block;padding:1px 6px;border-radius:5px;border:1px solid var(--line);
+    background:rgba(255,255,255,.06);font-size:11px;font-weight:700}
+
+  .score-table{width:100%;border-collapse:collapse;margin:6px 0 16px}
+  .score-table td{padding:9px 4px;border-bottom:1px solid rgba(255,255,255,.07);font-size:13px}
+  .score-table td:last-child{text-align:right;font-weight:800;color:var(--accent)}
+  .score-table tr.me td{color:#fff}
+  .result{font-size:clamp(30px,7vw,46px);font-weight:900;letter-spacing:.08em;margin:2px 0 6px}
+  .result.win{color:var(--accent)}
+  .result.lose{color:var(--coral)}
+  .result.draw{color:var(--gold)}
+
+  #toast{position:absolute;top:78px;left:50%;transform:translate(-50%,-8px);z-index:55;
+    padding:9px 16px;border-radius:999px;background:rgba(6,26,35,.92);border:1px solid var(--line);
+    font-size:12px;font-weight:700;letter-spacing:.04em;opacity:0;pointer-events:none;
+    transition:opacity .25s,transform .25s;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+
+  .hidden{display:none !important}
+  .fade{opacity:0 !important;pointer-events:none !important}
+
+  @media (max-width:760px){
+    #hud{grid-template-columns:1fr auto;grid-template-areas:"left right" "mid mid";padding:10px 12px;gap:8px}
+    .hud-left{grid-area:left}
+    .hud-right{grid-area:right}
+    .hud-mid{grid-area:mid;flex-direction:row;justify-content:center;gap:10px;padding-top:0}
+    .crest{width:30px;height:30px}
+    .stars{font-size:18px}
+    .icon-btn{width:32px;height:32px;border-radius:9px}
+    .end-btn{padding:9px 13px;font-size:11px}
+    #log{left:12px;right:12px;width:auto;bottom:calc(96px + var(--safe-b))}
+    #log .line{font-size:11px}
+    #unitCard{left:12px;right:12px;width:auto;bottom:calc(12px + var(--safe-b))}
+    .sheet{bottom:0;width:100vw;max-height:62vh;border-radius:18px 18px 0 0;padding-bottom:calc(16px + var(--safe-b))}
+    .overlay{padding:14px}
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="game"></canvas>
+
+  <div id="hud">
+    <div class="hud-left">
+      <div class="crest" id="crest"></div>
+      <div>
+        <div class="tribe" id="tribeName">Tideborn</div>
+        <div class="stars"><span class="star">★</span><b id="starCount">5</b><span class="income" id="income">+2</span></div>
+      </div>
+    </div>
+    <div class="hud-mid">
+      <div class="turn" id="turnLabel">TURN 1 / 30</div>
+      <div class="tide" id="tidePill"><span class="dot"></span><span id="tideText">LOW TIDE</span></div>
+    </div>
+    <div class="hud-right">
+      <button class="icon-btn" id="btnTech" title="Technology (T)">⌬</button>
+      <button class="icon-btn" id="btnSound" title="Sound">♪</button>
+      <button class="icon-btn" id="btnHelp" title="How to play">?</button>
+      <button class="end-btn" id="btnEnd">End turn</button>
+    </div>
+  </div>
+
+  <div id="log"></div>
+
+  <div id="unitCard" class="panel hidden">
+    <div class="card-head"><b id="uName">Warrior</b><span id="uStats">3 atk · 3 def</span></div>
+    <div class="hp"><i id="uHp"></i></div>
+    <div class="card-actions">
+      <button id="btnHold">Hold position</button>
+      <button id="btnDone">Done</button>
+    </div>
+  </div>
+
+  <div id="citySheet" class="sheet panel">
+    <div class="sheet-head">
+      <div>
+        <div class="sheet-title" id="cityName">Pearl Harbour</div>
+        <div class="sheet-sub" id="citySub">Capital · +2 stars a turn</div>
+      </div>
+      <button class="close-x" id="cityClose">✕</button>
+    </div>
+    <div class="unit-grid" id="cityUnits"></div>
+  </div>
+
+  <div id="techSheet" class="sheet panel">
+    <div class="sheet-head">
+      <div>
+        <div class="sheet-title">Technology</div>
+        <div class="sheet-sub">Pay stars now, unlock the rest of the game.</div>
+      </div>
+      <button class="close-x" id="techClose">✕</button>
+    </div>
+    <div class="tech-grid" id="techGrid"></div>
+  </div>
+
+  <div id="title" class="overlay">
+    <div class="title-wrap">
+      <div class="logo">TIDELANDS</div>
+      <div class="tag">A tiny 4X · the sea takes a turn</div>
+      <p class="lede">Three tribes wake on one archipelago. Every three turns the ocean inhales —
+        sand bridges vanish, low ground drowns, and whatever is standing on it goes with the water.</p>
+      <div class="tribes">
+        <span class="chip"><i style="background:#45d9cd"></i>Tideborn</span>
+        <span class="chip"><i style="background:#ff7d5c"></i>Coral Kin</span>
+        <span class="chip"><i style="background:#f2c14e"></i>Dune Wardens</span>
+      </div>
+      <div class="title-actions">
+        <button class="btn primary" id="btnNew">New campaign</button>
+        <button class="btn ghost" id="btnContinue">Continue</button>
+        <button class="btn ghost" id="btnHow">How to play</button>
+      </div>
+      <div class="foot">30 turns · one archipelago · no install, no account</div>
+    </div>
+  </div>
+
+  <div id="endScreen" class="overlay hidden">
+    <div class="modal panel">
+      <div class="result" id="endTitle">VICTORY</div>
+      <div class="sub" id="endSub">The archipelago is yours.</div>
+      <table class="score-table" id="scoreTable"></table>
+      <div class="title-actions" style="margin-top:4px">
+        <button class="btn primary" id="btnAgain">Play again</button>
+        <button class="btn ghost" id="btnEndHelp">How to play</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="help" class="overlay hidden">
+    <div class="modal panel">
+      <h2>How to play</h2>
+      <div class="sub">Everything you need in about forty seconds.</div>
+      <div class="rules">
+        <div class="rule"><span class="num">1</span><div><b>Stars buy everything</b>
+          <p>Each city pays 2 stars a turn. Spend them on units or technology. Capture villages to grow your income.</p></div></div>
+        <div class="rule"><span class="num">2</span><div><b>Move, then strike</b>
+          <p>Tap a unit, tap a lit tile to move. After moving you can still attack anything in range. Melee defenders hit back.</p></div></div>
+        <div class="rule"><span class="num">3</span><div><b>The tide is the third player</b>
+          <p>Every three turns the water rises. Sand tiles flood and any unit standing on one drowns. When it falls, tide pools pay +2 stars.</p></div></div>
+        <div class="rule"><span class="num">4</span><div><b>Win in 30 turns</b>
+          <p>Take every enemy city, or hold the highest score when the last turn ends. Score = cities, units, stars and tech.</p></div></div>
+      </div>
+      <div class="title-actions">
+        <button class="btn primary" id="btnHelpClose">Got it</button>
+      </div>
+      <div class="foot"><span class="kbd">Space</span> end turn · <span class="kbd">Esc</span> close panels · drag to pan · wheel / pinch to zoom</div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+</div>
+
+<script>
+/* TIDELANDS · core utilities: math, noise, camera, audio, storage */
+(function () {
+  const TL = (window.TL = window.TL || {});
+
+  TL.clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  TL.lerp = (a, b, t) => a + (b - a) * t;
+  TL.easeOut = (t) => 1 - Math.pow(1 - t, 3);
+  TL.easeInOut = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+  TL.manhattan = (ax, ay, bx, by) => Math.abs(ax - bx) + Math.abs(ay - by);
+  TL.uid = (() => {
+    let i = 1;
+    return () => i++;
+  })();
+
+  TL.mulberry32 = function (seed) {
+    let a = seed >>> 0;
+    return function () {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  };
+
+  function hash2(x, y, s) {
+    let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(s | 0, 362437);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
+  const smooth = (t) => t * t * (3 - 2 * t);
+
+  TL.makeNoise = function (seed) {
+    function value(x, y) {
+      const xi = Math.floor(x), yi = Math.floor(y);
+      const xf = smooth(x - xi), yf = smooth(y - yi);
+      const a = hash2(xi, yi, seed), b = hash2(xi + 1, yi, seed);
+      const c = hash2(xi, yi + 1, seed), d = hash2(xi + 1, yi + 1, seed);
+      return TL.lerp(TL.lerp(a, b, xf), TL.lerp(c, d, xf), yf);
+    }
+    function fbm(x, y, oct) {
+      let amp = 0.5, freq = 1, sum = 0, norm = 0;
+      for (let i = 0; i < oct; i++) {
+        sum += value(x * freq + i * 17.3, y * freq - i * 9.1) * amp;
+        norm += amp;
+        amp *= 0.5;
+        freq *= 2.03;
+      }
+      return sum / norm;
+    }
+    return { value, fbm };
+  };
+
+  /* ---------- camera ---------- */
+  TL.Camera = function () {
+    return {
+      x: 0, y: 0, z: 1,
+      minZ: 0.55, maxZ: 2.0,
+      center(viewW, viewH, W, H) {
+        this.x = viewW / 2;
+        this.y = viewH / 2 - (((W + H - 2) * TL.TH) / 4) * this.z + 30;
+      },
+      pan(dx, dy) {
+        this.x += dx;
+        this.y += dy;
+      },
+      zoomAt(sx, sy, factor) {
+        const z0 = this.z;
+        const z1 = TL.clamp(z0 * factor, this.minZ, this.maxZ);
+        if (Math.abs(z1 - z0) < 1e-4) return;
+        this.x = sx - (sx - this.x) * (z1 / z0);
+        this.y = sy - (sy - this.y) * (z1 / z0);
+        this.z = z1;
+      }
+    };
+  };
+
+  /* ---------- audio: everything synthesised, no files ---------- */
+  TL.Audio = {
+    ctx: null,
+    master: null,
+    muted: false,
+    init() {
+      if (this.ctx) return;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      this.ctx = new AC();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = 0.2;
+      this.master.connect(this.ctx.destination);
+      const len = Math.floor(this.ctx.sampleRate * 1.4);
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      this.noiseBuf = buf;
+    },
+    resume() {
+      if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+    },
+    tone(freq, dur, opts) {
+      opts = opts || {};
+      if (!this.ctx || this.muted) return;
+      const t0 = this.ctx.currentTime;
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = opts.type || 'sine';
+      o.frequency.setValueAtTime(freq, t0);
+      if (opts.to) o.frequency.exponentialRampToValueAtTime(Math.max(30, opts.to), t0 + dur);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(opts.vol || 0.28, t0 + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g).connect(this.master);
+      o.start(t0);
+      o.stop(t0 + dur + 0.03);
+    },
+    noise(dur, opts) {
+      opts = opts || {};
+      if (!this.ctx || this.muted || !this.noiseBuf) return;
+      const t0 = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const f = this.ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.value = opts.freq || 900;
+      f.Q.value = opts.q || 0.8;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(opts.vol || 0.24, t0 + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      src.connect(f).connect(g).connect(this.master);
+      src.start(t0);
+      src.stop(t0 + dur);
+    },
+    click() { this.tone(520, 0.05, { type: 'triangle', vol: 0.1 }); },
+    select() { this.tone(660, 0.06, { type: 'triangle', vol: 0.14 }); this.tone(990, 0.08, { type: 'sine', vol: 0.06 }); },
+    move() { this.tone(290, 0.08, { type: 'sine', to: 420, vol: 0.1 }); },
+    attack() { this.noise(0.16, { freq: 1700, vol: 0.2 }); this.tone(190, 0.16, { type: 'square', to: 90, vol: 0.14 }); },
+    hurt() { this.tone(150, 0.2, { type: 'sawtooth', to: 62, vol: 0.14 }); },
+    capture() {
+      [523, 659, 784].forEach((f, i) => setTimeout(() => this.tone(f, 0.16, { type: 'triangle', vol: 0.13 }), i * 70));
+    },
+    train() {
+      [392, 523].forEach((f, i) => setTimeout(() => this.tone(f, 0.11, { type: 'square', vol: 0.08 }), i * 80));
+    },
+    tech() {
+      [587, 784, 880].forEach((f, i) => setTimeout(() => this.tone(f, 0.14, { type: 'sine', vol: 0.12 }), i * 70));
+    },
+    tide() {
+      this.noise(1.1, { freq: 380, q: 0.5, vol: 0.3 });
+      this.tone(84, 2.4, { type: 'sine', to: 44, vol: 0.16 });
+    },
+    win() {
+      [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => this.tone(f, 0.24, { type: 'triangle', vol: 0.14 }), i * 110));
+    },
+    lose() {
+      [392, 330, 262].forEach((f, i) => setTimeout(() => this.tone(f, 0.32, { type: 'sine', vol: 0.15 }), i * 150));
+    }
+  };
+
+  /* ---------- save slots ---------- */
+  TL.store = {
+    key: 'tidelands.save.v1',
+    has() {
+      try { return !!localStorage.getItem(this.key); } catch (e) { return false; }
+    },
+    save(state) {
+      try {
+        const copy = Object.assign({}, state);
+        copy.vis = null;
+        copy.exploredSave = state.explored.map((a) => Array.from(a));
+        copy.selected = null;
+        localStorage.setItem(this.key, JSON.stringify(copy));
+        return true;
+      } catch (e) {
+        return false;
+      }
+    },
+    load() {
+      try {
+        const raw = localStorage.getItem(this.key);
+        if (!raw) return null;
+        const state = JSON.parse(raw);
+        state.explored = (state.exploredSave || []).map((a) => new Uint8Array(a));
+        state.exploredSave = null;
+        state.vis = state.factions.map(() => new Uint8Array(state.W * state.H));
+        state.selected = null;
+        state.floats = [];
+        state.anim = [];
+        return state;
+      } catch (e) {
+        return null;
+      }
+    },
+    clear() {
+      try { localStorage.removeItem(this.key); } catch (e) {}
+    }
+  };
+
+  TL.fx = { burst() {}, text() {}, shake() {}, ring() {}, move() {}, update() {} };
+})();
+
+</script>
+<script>
+/* TIDELANDS · data tables: terrain, units, techs, tribes */
+(function () {
+  const TL = (window.TL = window.TL || {});
+
+  /* iso tile metrics (world px, before camera zoom) */
+  TL.TW = 78;
+  TL.TH = 39;
+  TL.ELEV = { deep: 0, flat: 2, plain: 9, forest: 10, mountain: 24 };
+
+  TL.TERRAIN = {
+    deep: { label: 'Open sea' },
+    flat: { label: 'Tide flat' },
+    plain: { label: 'Grassland' },
+    forest: { label: 'Forest' },
+    mountain: { label: 'Ridge' }
+  };
+
+  /* attack/defence are relative; damage = 4.5 * atk^2 / (atk + def) */
+  TL.UNITS = {
+    warrior: {
+      name: 'Warrior', cost: 2, atk: 3, def: 3, hp: 10, move: 1, range: 1, tech: null,
+      blurb: 'Cheap, balanced, always available.'
+    },
+    archer: {
+      name: 'Archer', cost: 3, atk: 2, def: 2, hp: 10, move: 1, range: 2, tech: 'archery',
+      blurb: 'Strikes from two tiles. Melee cannot answer.'
+    },
+    defender: {
+      name: 'Defender', cost: 3, atk: 1.5, def: 4, hp: 15, move: 1, range: 1, tech: 'fortify',
+      blurb: 'A wall with a spear. Holds cities.'
+    },
+    rider: {
+      name: 'Rider', cost: 5, atk: 3.5, def: 1, hp: 10, move: 2, range: 1, tech: 'riding',
+      blurb: 'Two tiles a turn. Raids and escapes.'
+    },
+    catapult: {
+      name: 'Catapult', cost: 8, atk: 3.5, def: 1, hp: 10, move: 1, range: 3, tech: 'siege',
+      blurb: 'Range 3. Cannot move and fire in one turn.'
+    }
+  };
+  TL.UNIT_ORDER = ['warrior', 'archer', 'defender', 'rider', 'catapult'];
+
+  TL.TECHS = {
+    archery: { name: 'Archery', cost: 5, requires: null, icon: 'bow', blurb: 'Unlock Archers.' },
+    fortify: { name: 'Fortify', cost: 5, requires: null, icon: 'shield', blurb: 'Unlock Defenders.' },
+    riding: { name: 'Riding', cost: 7, requires: null, icon: 'hoof', blurb: 'Unlock Riders.' },
+    trade: { name: 'Trade', cost: 7, requires: null, icon: 'coin', blurb: '+1 star from every city.' },
+    siege: { name: 'Siegecraft', cost: 11, requires: 'archery', icon: 'gear', blurb: 'Unlock Catapults.' }
+  };
+  TL.TECH_ORDER = ['archery', 'fortify', 'riding', 'trade', 'siege'];
+
+  TL.TRIBES = [
+    { name: 'Tideborn', color: '#45d9cd', dark: '#0e6f76', ink: '#02282c', home: 'Pearl Harbour' },
+    { name: 'Coral Kin', color: '#ff7d5c', dark: '#8e2f1d', ink: '#2a0b05', home: 'Ember Cay' },
+    { name: 'Dune Wardens', color: '#f2c14e', dark: '#7d5c11', ink: '#2a2005', home: 'Sunken Gate' }
+  ];
+
+  TL.CONFIG = {
+    W: 17,
+    H: 17,
+    factions: 3,
+    tidePeriod: 3,
+    maxTurns: 30,
+    startStars: 5,
+    visionUnit: 4,
+    visionCity: 5,
+    cityIncome: 2
+  };
+
+  TL.SYLLABLES = ['Ael', 'Bry', 'Cal', 'Dun', 'Esk', 'Fen', 'Gal', 'Hal', 'Ith', 'Jor',
+    'Kel', 'Lyr', 'Mor', 'Nym', 'Orn', 'Pyr', 'Quel', 'Rho', 'Syl', 'Tor', 'Uln', 'Vey', 'Wyn', 'Xan', 'Yr', 'Zel'];
+  TL.CITY_SUFFIX = ['hold', 'mouth', 'rest', 'watch', 'mere', 'cove', 'spire', 'gate', 'haven', 'reach'];
+
+  TL.cityName = function (rng) {
+    const ai = Math.floor(rng() * TL.SYLLABLES.length);
+    let bi = Math.floor(rng() * TL.SYLLABLES.length);
+    if (bi === ai) bi = (bi + 5) % TL.SYLLABLES.length;
+    const a = TL.SYLLABLES[ai];
+    const b = TL.SYLLABLES[bi].toLowerCase();
+    const c = TL.CITY_SUFFIX[Math.floor(rng() * TL.CITY_SUFFIX.length)];
+    return a + b + c;
+  };
+})();
+
+</script>
+<script>
+/* TIDELANDS · world generation, terrain queries, vision, pathfinding */
+(function () {
+  const TL = (window.TL = window.TL || {});
+
+  TL.inBounds = function (state, x, y) {
+    return x >= 0 && y >= 0 && x < state.W && y < state.H;
+  };
+
+  TL.tileAt = function (state, x, y) {
+    if (!TL.inBounds(state, x, y)) return null;
+    return state.tiles[y * state.W + x];
+  };
+
+  TL.unitAt = function (state, x, y) {
+    for (let i = 0; i < state.units.length; i++) {
+      const u = state.units[i];
+      if (u.x === x && u.y === y && u.hp > 0) return u;
+    }
+    return null;
+  };
+
+  TL.unitById = function (state, id) {
+    return state.units.find((u) => u.id === id) || null;
+  };
+
+  TL.isWater = function (state, t) {
+    if (!t) return true;
+    if (t.t === 'deep') return true;
+    if (t.t === 'flat') return state.tide === 'high';
+    return false;
+  };
+
+  TL.passable = function (state, t) {
+    if (!t) return false;
+    if (t.t === 'deep' || t.t === 'mountain') return false;
+    if (t.t === 'flat' && state.tide === 'high') return false;
+    return true;
+  };
+
+  TL.willFlood = function (state, t) {
+    return t && t.t === 'flat' && state.tide === 'low';
+  };
+
+  TL.floodIn = function (state) {
+    return state.tide === 'low' ? state.tideLeft : -1;
+  };
+
+  /* ---------------- world generation ---------------- */
+  TL.generateWorld = function (seed, factionCount) {
+    const W = TL.CONFIG.W, H = TL.CONFIG.H;
+    const rng = TL.mulberry32(seed);
+    const n1 = TL.makeNoise(seed);
+    const n2 = TL.makeNoise((seed ^ 0x9e3779b9) >>> 0);
+    const tiles = [];
+
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const edge = Math.min(x, y, W - 1 - x, H - 1 - y);
+        const mask = Math.min(1, edge / 2.6);
+        const base = n1.fbm(x * 0.19 + 11.3, y * 0.19 + 4.7, 4);
+        /* keep a real ocean frame: noise decides the coast, the mask sinks the border */
+        let h = base - 0.415 - (1 - mask) * 0.32;
+        h += (n2.value(x * 0.55 + 3.1, y * 0.55 + 8.4) - 0.5) * 0.05;
+
+        let t = 'deep';
+        if (h > 0.258) t = 'mountain';
+        else if (h > 0.002) t = n2.fbm(x * 0.31, y * 0.31, 2) > 0.56 ? 'forest' : 'plain';
+        else if (h > -0.068) t = 'flat';
+
+        tiles.push({
+          x, y, t, h, pool: false, pooled: false,
+          village: false, city: false, owner: -1, level: 0, name: ''
+        });
+      }
+    }
+
+    const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? null : tiles[y * W + x]);
+
+    /* clean single-tile islands and puddles */
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i];
+      if (t.t === 'deep' || t.t === 'flat') continue;
+      let landN = 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const o = at(t.x + dx, t.y + dy);
+        if (o && (o.t === 'plain' || o.t === 'forest' || o.t === 'mountain' || o.t === 'flat')) landN++;
+      }
+      if (landN === 0) t.t = 'flat';
+    }
+
+    /* tide pools on some flats */
+    for (const t of tiles) {
+      if (t.t === 'flat' && rng() < 0.3) t.pool = true;
+    }
+
+    /* passable-land components (mountain blocks movement, but for island grouping count it as land) */
+    const comp = new Int32Array(W * H).fill(-1);
+    let compCount = 0;
+    const compSize = [];
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i];
+      if (comp[i] !== -1 || t.t === 'deep' || t.t === 'flat') continue;
+      const q = [i];
+      comp[i] = compCount;
+      let size = 0;
+      while (q.length) {
+        const cur = q.pop();
+        size++;
+        const cx = cur % W, cy = (cur / W) | 0;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const o = at(cx + dx, cy + dy);
+          if (!o) continue;
+          const oi = o.y * W + o.x;
+          if (comp[oi] !== -1) continue;
+          if (o.t === 'deep' || o.t === 'flat') continue;
+          comp[oi] = compCount;
+          q.push(oi);
+        }
+      }
+      compSize.push(size);
+      compCount++;
+    }
+    let mainComp = 0;
+    for (let i = 1; i < compSize.length; i++) if (compSize[i] > compSize[mainComp]) mainComp = i;
+
+    /* starting tiles: far apart, on the main island, with breathing room */
+    const candidates = tiles.filter((t) => {
+      const i = t.y * W + t.x;
+      if (comp[i] !== mainComp) return false;
+      if (t.x < 3 || t.y < 3 || t.x > W - 4 || t.y > H - 4) return false;
+      if (t.t !== 'plain' && t.t !== 'forest') return false;
+      let landN = 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const o = at(t.x + dx, t.y + dy);
+        if (o && (o.t === 'plain' || o.t === 'forest')) landN++;
+      }
+      return landN >= 2;
+    });
+    for (const c of candidates) {
+      let n = 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const o = at(c.x + dx, c.y + dy);
+        if (o && (o.t === 'plain' || o.t === 'forest')) n++;
+      }
+      c.landN = n;
+    }
+
+    const starts = [];
+    if (candidates.length) {
+      const first = candidates[Math.floor(rng() * candidates.length)];
+      starts.push({ x: first.x, y: first.y });
+      /* farthest-point sampling: every new capital sits as far as possible from the others */
+      while (starts.length < factionCount) {
+        let best = null, bestScore = -1, bestD = -1;
+        for (const c of candidates) {
+          if (starts.some((s) => s.x === c.x && s.y === c.y)) continue;
+          let minD = 999;
+          for (const s of starts) minD = Math.min(minD, Math.abs(c.x - s.x) + Math.abs(c.y - s.y));
+          /* distance first, open ground as the tie-breaker */
+          const score = minD * 10 + (c.landN || 0);
+          if (score > bestScore) { bestScore = score; bestD = minD; best = c; }
+        }
+        if (!best || bestD < 3) break;
+        starts.push({ x: best.x, y: best.y });
+      }
+    }
+    /* fallback only if the island is genuinely tiny */
+    while (starts.length < factionCount && candidates.length) {
+      let best = null, bestD = -1;
+      for (const c of candidates) {
+        let minD = 999;
+        for (const s of starts) minD = Math.min(minD, Math.abs(c.x - s.x) + Math.abs(c.y - s.y));
+        if (minD > bestD) { bestD = minD; best = c; }
+      }
+      if (!best || bestD < 1) break;
+      starts.push({ x: best.x, y: best.y });
+    }
+
+    /* neutral villages */
+    const villages = [];
+    const tryVillage = (t) => {
+      if (t.t !== 'plain' || t.village) return false;
+      if (starts.some((s) => Math.abs(s.x - t.x) + Math.abs(s.y - t.y) < 3)) return false;
+      if (villages.some((v) => Math.abs(v.x - t.x) + Math.abs(v.y - t.y) < 3)) return false;
+      t.village = true;
+      t.name = TL.cityName(rng);
+      villages.push(t);
+      return true;
+    };
+
+    /* two extra villages near each capital so every tribe can expand */
+    for (const s of starts) {
+      const near = tiles
+        .filter((t) => t.t === 'plain' && !t.village)
+        .filter((t) => {
+          const d = Math.abs(t.x - s.x) + Math.abs(t.y - s.y);
+          return d >= 3 && d <= 4;
+        })
+        .sort(() => rng() - 0.5);
+      let placed = 0;
+      for (const t of near) {
+        if (placed >= 2) break;
+        if (tryVillage(t)) placed++;
+      }
+    }
+    /* scattered neutral villages */
+    const scattered = tiles.filter((t) => t.t === 'plain' && !t.village).sort(() => rng() - 0.5);
+    let placed = 0;
+    for (const t of scattered) {
+      if (placed >= 5) break;
+      if (tryVillage(t)) placed++;
+    }
+
+    return { tiles, W, H, starts, seed };
+  };
+
+  /* ---------------- vision ---------------- */
+  TL.recomputeVision = function (state, f) {
+    const W = state.W, H = state.H;
+    const vis = state.vis[f];
+    const seen = state.explored[f];
+    if (!vis || !seen) return;
+    vis.fill(0);
+    const mark = (cx, cy, r) => {
+      for (let y = Math.max(0, cy - r); y <= Math.min(H - 1, cy + r); y++) {
+        for (let x = Math.max(0, cx - r); x <= Math.min(W - 1, cx + r); x++) {
+          if (Math.abs(x - cx) + Math.abs(y - cy) > r) continue;
+          const i = y * W + x;
+          vis[i] = 1;
+          seen[i] = 1;
+        }
+      }
+    };
+    for (const u of state.units) {
+      if (u.owner !== f || u.hp <= 0) continue;
+      const t = TL.tileAt(state, u.x, u.y);
+      let r = TL.CONFIG.visionUnit;
+      if (t && t.t === 'mountain') r++;
+      mark(u.x, u.y, r);
+    }
+    for (const t of state.tiles) {
+      if (t.owner === f) mark(t.x, t.y, TL.CONFIG.visionCity);
+    }
+  };
+
+  TL.visibleTo = function (state, f, x, y) {
+    if (!TL.inBounds(state, x, y)) return false;
+    return !!(state.vis[f] && state.vis[f][y * state.W + x]);
+  };
+
+  TL.exploredBy = function (state, f, x, y) {
+    if (!TL.inBounds(state, x, y)) return false;
+    return !!(state.explored[f] && state.explored[f][y * state.W + x]);
+  };
+
+  /* ---------------- movement ---------------- */
+  TL.moveRange = function (state, unit) {
+    const spec = TL.UNITS[unit.type];
+    const res = new Map();
+    const startKey = unit.y * state.W + unit.x;
+    res.set(startKey, 0);
+    const q = [[unit.x, unit.y, 0]];
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    while (q.length) {
+      const [x, y, c] = q.shift();
+      if (c >= spec.move) continue;
+      for (const [dx, dy] of dirs) {
+        const nx = x + dx, ny = y + dy;
+        const t = TL.tileAt(state, nx, ny);
+        if (!t || !TL.passable(state, t)) continue;
+        if (TL.unitAt(state, nx, ny)) continue;
+        const key = ny * state.W + nx;
+        const nc = c + 1;
+        if (res.has(key) && res.get(key) <= nc) continue;
+        res.set(key, nc);
+        q.push([nx, ny, nc]);
+      }
+    }
+    res.delete(startKey);
+    return res;
+  };
+
+  TL.canAttack = function (state, unit, target) {
+    if (!target || target.hp <= 0 || target.owner === unit.owner) return false;
+    if (unit.attacked) return false;
+    const spec = TL.UNITS[unit.type];
+    if (unit.type === 'catapult' && unit.moved) return false;
+    const d = TL.manhattan(unit.x, unit.y, target.x, target.y);
+    return d >= 1 && d <= spec.range;
+  };
+
+  /* BFS toward a target; returns the walked path (excluding start tile) */
+  TL.pathToward = function (state, unit, tx, ty, maxSteps) {
+    const W = state.W, H = state.H;
+    maxSteps = maxSteps || 8;
+    const start = unit.y * W + unit.x;
+    const prev = new Int32Array(W * H).fill(-2);
+    prev[start] = -1;
+    const q = [start];
+    let best = start, bestScore = TL.manhattan(unit.x, unit.y, tx, ty);
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    let head = 0;
+    const depth = new Int32Array(W * H);
+    while (head < q.length) {
+      const cur = q[head++];
+      const cx = cur % W, cy = (cur / W) | 0;
+      if (cx === tx && cy === ty) { best = cur; break; }
+      if (depth[cur] >= maxSteps) continue;
+      for (const [dx, dy] of dirs) {
+        const nx = cx + dx, ny = cy + dy;
+        const t = TL.tileAt(state, nx, ny);
+        if (!t || !TL.passable(state, t)) continue;
+        const ni = ny * W + nx;
+        if (prev[ni] !== -2) continue;
+        const occ = TL.unitAt(state, nx, ny);
+        if (occ && occ.id !== unit.id && !(nx === tx && ny === ty)) continue;
+        prev[ni] = cur;
+        depth[ni] = depth[cur] + 1;
+        q.push(ni);
+        const score = TL.manhattan(nx, ny, tx, ty);
+        if (score < bestScore) { bestScore = score; best = ni; }
+      }
+    }
+    const path = [];
+    let cur = best;
+    if (cur === start) return path;
+    while (cur !== -1 && cur !== start) {
+      path.push({ x: cur % W, y: (cur / W) | 0 });
+      cur = prev[cur];
+      if (cur === -2) break;
+    }
+    path.reverse();
+    return path;
+  };
+
+  /* nearest tile that stays dry when the tide comes in */
+  TL.nearestSafe = function (state, unit) {
+    const W = state.W, H = state.H;
+    const seen = new Set([unit.y * W + unit.x]);
+    const q = [[unit.x, unit.y, []]];
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    let head = 0;
+    while (head < q.length) {
+      const [x, y, path] = q[head++];
+      if (path.length > 0) {
+        const t = TL.tileAt(state, x, y);
+        if (t && t.t !== 'flat' && TL.passable(state, t) && !TL.unitAt(state, x, y)) return path;
+      }
+      if (path.length >= 3) continue;
+      for (const [dx, dy] of dirs) {
+        const nx = x + dx, ny = y + dy;
+        const t = TL.tileAt(state, nx, ny);
+        if (!t || !TL.passable(state, t)) continue;
+        const key = ny * W + nx;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        q.push([nx, ny, path.concat([{ x: nx, y: ny }])]);
+      }
+    }
+    return [];
+  };
+})();
+
+</script>
+<script>
+/* TIDELANDS · rules: turns, economy, combat, cities, tech, AI, tide */
+(function () {
+  const TL = (window.TL = window.TL || {});
+
+  TL.damageOf = function (atk, def) {
+    return Math.max(1, Math.round((4.5 * atk * atk) / (atk + def)));
+  };
+
+  TL.tileOfUnit = function (state, u) {
+    return TL.tileAt(state, u.x, u.y);
+  };
+
+  TL.incomeOf = function (state, f) {
+    let n = 0;
+    for (const t of state.tiles) {
+      if (t.owner !== f) continue;
+      n += TL.CONFIG.cityIncome + (state.factions[f].techs.trade ? 1 : 0);
+    }
+    return n;
+  };
+
+  TL.cityCount = function (state, f) {
+    let n = 0;
+    for (const t of state.tiles) if (t.owner === f) n++;
+    return n;
+  };
+
+  TL.unitCount = function (state, f) {
+    let n = 0;
+    for (const u of state.units) if (u.owner === f) n++;
+    return n;
+  };
+
+  TL.scoreOf = function (state, f) {
+    return TL.cityCount(state, f) * 100 + TL.unitCount(state, f) * 20 + state.factions[f].stars + Object.keys(state.factions[f].techs).length * 30;
+  };
+
+  TL.alive = function (state, f) {
+    return TL.cityCount(state, f) > 0 || TL.unitCount(state, f) > 0;
+  };
+
+  TL.log = function (state, text, color) {
+    state.log.push({ text, color: color || null, turn: state.turn });
+    if (state.log.length > 40) state.log.shift();
+  };
+
+  TL.spawnUnit = function (state, f, type, x, y, exhausted) {
+    const spec = TL.UNITS[type];
+    const u = {
+      id: state.nextId++, owner: f, type, x, y, hp: spec.hp,
+      moved: !!exhausted, attacked: !!exhausted, acted: !!exhausted,
+      vx: x, vy: y, bob: Math.random() * 6.28, flash: 0
+    };
+    state.units.push(u);
+    return u;
+  };
+
+  TL.freeSpotNear = function (state, x, y, avoidCenter) {
+    if (!avoidCenter && !TL.unitAt(state, x, y) && TL.passable(state, TL.tileAt(state, x, y))) return { x, y };
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+      const t = TL.tileAt(state, x + dx, y + dy);
+      if (t && TL.passable(state, t) && !TL.unitAt(state, x + dx, y + dy)) return { x: x + dx, y: y + dy };
+    }
+    return { x, y };
+  };
+
+  TL.newGame = function (opts) {
+    opts = opts || {};
+    const seed = opts.seed || Math.floor(Math.random() * 1e9);
+    const world = TL.generateWorld(seed, TL.CONFIG.factions);
+    const state = {
+      seed,
+      W: world.W,
+      H: world.H,
+      tiles: world.tiles,
+      units: [],
+      factions: [],
+      turn: 1,
+      maxTurns: TL.CONFIG.maxTurns,
+      tide: 'low',
+      tideLeft: TL.CONFIG.tidePeriod,
+      phase: 'play',
+      winner: null,
+      player: 0,
+      nextId: 1,
+      log: [],
+      vis: [],
+      explored: [],
+      floats: [],
+      stats: { kills: 0, captures: 0, drowned: 0 }
+    };
+
+    for (let i = 0; i < TL.CONFIG.factions; i++) {
+      const t = TL.TRIBES[i % TL.TRIBES.length];
+      state.factions.push({
+        i,
+        name: t.name,
+        color: t.color,
+        dark: t.dark,
+        ink: t.ink,
+        isAI: i !== 0,
+        stars: TL.CONFIG.startStars,
+        techs: {},
+        capital: t.home
+      });
+      state.vis.push(new Uint8Array(world.W * world.H));
+      state.explored.push(new Uint8Array(world.W * world.H));
+    }
+
+    world.starts.forEach((s, i) => {
+      const t = TL.tileAt(state, s.x, s.y);
+      t.village = true;
+      t.city = true;
+      t.owner = i;
+      t.level = 1;
+      t.t = t.t === 'forest' ? 'plain' : t.t;
+      t.name = i === 0 ? TL.TRIBES[0].home : TL.cityName(TL.mulberry32(seed + i * 31));
+      const spot = TL.freeSpotNear(state, s.x, s.y, true);
+      TL.spawnUnit(state, i, 'warrior', spot.x, spot.y, false);
+    });
+
+    for (let f = 0; f < state.factions.length; f++) TL.recomputeVision(state, f);
+    TL.log(state, 'The tide is out. Claim the shore before it returns.', '#9fd8d2');
+    return state;
+  };
+
+  /* ---------------- movement & combat ---------------- */
+  TL.playerMove = function (state, unit, x, y) {
+    if (unit.owner !== state.player || unit.acted || unit.moved) return false;
+    const range = TL.moveRange(state, unit);
+    const key = y * state.W + x;
+    if (!range.has(key)) return false;
+    if (TL.unitAt(state, x, y)) return false;
+    unit.x = x;
+    unit.y = y;
+    unit.moved = true;
+    TL.fx.move();
+    TL.afterMove(state, unit);
+    /* a unit gets one move a turn; catapults cannot shoot after moving */
+    if (!unit.acted && unit.type === 'catapult') unit.acted = true;
+    return true;
+  };
+
+  TL.afterMove = function (state, unit) {
+    const t = TL.tileAt(state, unit.x, unit.y);
+    if (!t) return;
+    if (t.pool && !t.pooled) {
+      t.pooled = true;
+      state.factions[unit.owner].stars += 2;
+      TL.log(state, `${state.factions[unit.owner].name} skimmed a tide pool (+2 stars).`, state.factions[unit.owner].color);
+      TL.fx.text(unit.x, unit.y, '+2', '#f6d365');
+      TL.fx.burst(unit.x, unit.y, '#7fe3ff');
+    }
+    if (t.village && t.owner !== unit.owner) {
+      TL.capture(state, unit, t);
+    }
+    TL.recomputeVision(state, state.player);
+    TL.checkEnd(state);
+  };
+
+  TL.capture = function (state, unit, t) {
+    const f = state.factions[unit.owner];
+    const wasNeutral = t.owner === -1;
+    t.owner = unit.owner;
+    t.city = true;
+    t.level = Math.max(1, t.level);
+    if (!t.name) t.name = TL.cityName(TL.mulberry32(state.seed + t.x * 97 + t.y));
+    if (wasNeutral) f.stars += 2;
+    unit.acted = true;
+    unit.moved = true;
+    state.stats.captures++;
+    TL.log(state, `${f.name} took ${t.name}${wasNeutral ? ' (+2 stars)' : ''}.`, f.color);
+    TL.fx.text(t.x, t.y, wasNeutral ? '+2' : 'CAPTURED', wasNeutral ? '#f6d365' : f.color);
+    TL.fx.burst(t.x, t.y, f.color);
+    TL.Audio.capture();
+    TL.recomputeVision(state, unit.owner);
+  };
+
+  TL.playerAttack = function (state, attacker, target) {
+    if (attacker.owner !== state.player || !TL.canAttack(state, attacker, target)) return false;
+    TL.resolveAttack(state, attacker, target);
+    TL.afterAction(state);
+    return true;
+  };
+
+  TL.resolveAttack = function (state, a, b) {
+    const sa = TL.UNITS[a.type], sb = TL.UNITS[b.type];
+    const dmg = TL.damageOf(sa.atk, sb.def);
+    b.hp -= dmg;
+    a.attacked = true;
+    a.acted = true;
+    a.flash = 0.25;
+    b.flash = 0.35;
+    TL.fx.text(b.x, b.y, '-' + dmg, '#ffd9cd');
+    TL.fx.burst(b.x, b.y, '#ffb199');
+    TL.fx.shake(Math.min(6, 2 + dmg * 0.2));
+    TL.Audio.attack();
+
+    if (b.hp <= 0) {
+      TL.killUnit(state, b, a.owner);
+      return;
+    }
+    /* retaliation only if the defender can reach the attacker */
+    const dist = TL.manhattan(a.x, a.y, b.x, b.y);
+    if (dist <= sb.range) {
+      const back = TL.damageOf(sb.atk, sa.def);
+      a.hp -= back;
+      TL.fx.text(a.x, a.y, '-' + back, '#ffd9cd');
+      TL.fx.burst(a.x, a.y, '#ffb199');
+      TL.Audio.hurt();
+      if (a.hp <= 0) TL.killUnit(state, a, b.owner);
+    }
+  };
+
+  TL.killUnit = function (state, unit, byOwner) {
+    const idx = state.units.indexOf(unit);
+    if (idx === -1) return;
+    state.units.splice(idx, 1);
+    if (byOwner === state.player) state.stats.kills++;
+    TL.fx.burst(unit.x, unit.y, '#ff8a70');
+    if (byOwner !== undefined) {
+      TL.log(state, `${TL.UNITS[unit.type].name} fell.`, state.factions[byOwner] ? state.factions[byOwner].color : null);
+    }
+  };
+
+  TL.afterAction = function (state) {
+    TL.recomputeVision(state, state.player);
+    TL.checkEnd(state);
+    TL.fx.update ? TL.fx.update() : null;
+  };
+
+  /* ---------------- cities & tech ---------------- */
+  TL.trainUnit = function (state, f, tile, type) {
+    const F = state.factions[f];
+    const spec = TL.UNITS[type];
+    if (!spec) return { ok: false, why: 'Unknown unit.' };
+    if (tile.owner !== f) return { ok: false, why: 'Not your city.' };
+    if (spec.tech && !F.techs[spec.tech]) return { ok: false, why: 'Requires ' + TL.TECHS[spec.tech].name + '.' };
+    if (F.stars < spec.cost) return { ok: false, why: 'Not enough stars.' };
+    const spot = TL.freeSpotNear(state, tile.x, tile.y);
+    if (TL.unitAt(state, spot.x, spot.y)) return { ok: false, why: 'No room to muster.' };
+    F.stars -= spec.cost;
+    TL.spawnUnit(state, f, type, spot.x, spot.y, true);
+    TL.fx.text(tile.x, tile.y, '-' + spec.cost, '#f6d365');
+    TL.Audio.train();
+    TL.log(state, `${F.name} mustered a ${spec.name} at ${tile.name}.`, F.color);
+    TL.recomputeVision(state, f);
+    if (f === state.player) TL.checkEnd(state);
+    return { ok: true };
+  };
+
+  TL.research = function (state, f, key) {
+    const F = state.factions[f];
+    const tech = TL.TECHS[key];
+    if (!tech || F.techs[key]) return { ok: false, why: 'Already known.' };
+    if (tech.requires && !F.techs[tech.requires]) return { ok: false, why: 'Requires ' + TL.TECHS[tech.requires].name + '.' };
+    if (F.stars < tech.cost) return { ok: false, why: 'Not enough stars.' };
+    F.stars -= tech.cost;
+    F.techs[key] = true;
+    TL.Audio.tech();
+    TL.log(state, `${F.name} learned ${tech.name}.`, F.color);
+    return { ok: true };
+  };
+
+  /* ---------------- turn flow ---------------- */
+  TL.endPlayerTurn = function (state) {
+    /* nothing to mark here: healing checks whether a unit actually moved or attacked */
+  };
+
+  TL.aiTurn = function (state, f) {
+    const F = state.factions[f];
+    if (!TL.alive(state, f)) return;
+    TL.aiResearch(state, f);
+    TL.aiMuster(state, f);
+    const mine = state.units.filter((u) => u.owner === f);
+    for (const u of mine) {
+      if (!state.units.includes(u)) continue;
+      TL.aiUnit(state, f, u);
+    }
+    TL.recomputeVision(state, f);
+    TL.checkEnd(state);
+  };
+
+  TL.aiResearch = function (state, f) {
+    const F = state.factions[f];
+    const options = TL.TECH_ORDER.filter((k) => !F.techs[k] && (!TL.TECHS[k].requires || F.techs[TL.TECHS[k].requires]));
+    options.sort((a, b) => TL.TECHS[a].cost - TL.TECHS[b].cost);
+    const pick = options.find((k) => F.stars >= TL.TECHS[k].cost + 3);
+    if (pick) TL.research(state, f, pick);
+  };
+
+  TL.aiMuster = function (state, f) {
+    const F = state.factions[f];
+    const cities = state.tiles.filter((t) => t.owner === f);
+    const cap = 3 + cities.length * 2;
+    for (const city of cities) {
+      if (TL.unitCount(state, f) >= cap) break;
+      const options = TL.UNIT_ORDER.filter((k) => {
+        const s = TL.UNITS[k];
+        return (!s.tech || F.techs[s.tech]) && F.stars >= s.cost + 1;
+      });
+      if (!options.length) continue;
+      options.sort((a, b) => TL.UNITS[b].cost - TL.UNITS[a].cost);
+      const pick = options[0];
+      /* keep a little bank so it can still tech up */
+      if (F.stars - TL.UNITS[pick].cost < 1 && city !== cities[0]) continue;
+      TL.trainUnit(state, f, city, pick);
+    }
+  };
+
+  TL.aiUnit = function (state, f, unit) {
+    if (unit.acted) return;
+    const spec = TL.UNITS[unit.type];
+    const tile = TL.tileAt(state, unit.x, unit.y);
+
+    /* flee the incoming tide */
+    if (tile.t === 'flat' && state.tide === 'low' && state.tideLeft <= 1) {
+      const safe = TL.nearestSafe(state, unit);
+      if (safe.length) {
+        const step = safe[Math.min(safe.length - 1, spec.move - 1)];
+        if (!TL.unitAt(state, step.x, step.y)) {
+          unit.x = step.x;
+          unit.y = step.y;
+          unit.moved = true;
+          TL.fx.text(step.x, step.y, 'FLEE', '#9fe3ff');
+        }
+      }
+      if (unit.x === tile.x && unit.y === tile.y) unit.acted = true;
+      return;
+    }
+
+    const enemies = state.units.filter((u) => u.owner !== f && u.hp > 0);
+    const myCities = state.tiles.filter((t) => t.owner === f);
+    const villages = state.tiles.filter((t) => t.village && t.owner !== f);
+
+    /* 1. anything already in reach? */
+    let best = null, bestScore = 1e9;
+    for (const e of enemies) {
+      if (!TL.canAttack(state, unit, e)) continue;
+      const sc = e.hp - (e.type === 'defender' ? -4 : 0);
+      if (sc < bestScore) { best = e; bestScore = sc; }
+    }
+    if (best) {
+      TL.resolveAttack(state, unit, best);
+      return;
+    }
+
+    /* 2. pick a destination */
+    let target = null, targetKind = null;
+    let bestD = 1e9;
+    for (const e of enemies) {
+      const d = TL.manhattan(unit.x, unit.y, e.x, e.y);
+      if (d > spec.move + spec.range + 2) continue;
+      const sc = d + e.hp * 0.15;
+      if (sc < bestD) { bestD = sc; target = e; targetKind = 'unit'; }
+    }
+    if (!target) {
+      for (const v of villages) {
+        const d = TL.manhattan(unit.x, unit.y, v.x, v.y);
+        if (d < bestD) { bestD = d; target = v; targetKind = 'village'; }
+      }
+    }
+    if (!target && myCities.length) {
+      /* garrison the least defended city */
+      let worst = null, wd = 1e9;
+      for (const c of myCities) {
+        const guard = state.units.filter((u) => u.owner === f && TL.manhattan(u.x, u.y, c.x, c.y) <= 1).length;
+        const threat = enemies.reduce((m, e) => Math.min(m, TL.manhattan(e.x, e.y, c.x, c.y)), 99);
+        const score = threat - guard * 3;
+        if (score < wd) { wd = score; worst = c; }
+      }
+      if (worst && (worst.x !== unit.x || worst.y !== unit.y)) { target = worst; targetKind = 'city'; }
+    }
+    if (!target) { unit.acted = true; return; }
+
+    const path = TL.pathToward(state, unit, target.x, target.y, spec.move);
+    let step = null;
+    if (path.length) {
+      step = path[Math.min(path.length - 1, spec.move - 1)];
+    } else if (!TL.unitAt(state, target.x, target.y) && TL.manhattan(unit.x, unit.y, target.x, target.y) === 1) {
+      step = { x: target.x, y: target.y };
+    }
+    if (step && (step.x !== unit.x || step.y !== unit.y) && !TL.unitAt(state, step.x, step.y)) {
+      unit.x = step.x;
+      unit.y = step.y;
+      unit.moved = true;
+      TL.afterMove(state, unit);
+    }
+
+    /* 3. strike after moving */
+    let hit = null, hitScore = 1e9;
+    for (const e of enemies) {
+      if (!TL.canAttack(state, unit, e)) continue;
+      const sc = e.hp;
+      if (sc < hitScore) { hit = e; hitScore = sc; }
+    }
+    if (hit) TL.resolveAttack(state, unit, hit);
+    else unit.acted = true;
+  };
+
+  TL.advanceRound = function (state) {
+    state.turn++;
+    state.tideLeft--;
+    let tideChanged = false;
+    if (state.tideLeft <= 0) {
+      state.tideLeft = TL.CONFIG.tidePeriod;
+      state.tide = state.tide === 'low' ? 'high' : 'low';
+      tideChanged = true;
+      if (state.tide === 'high') {
+        const drowned = state.units.filter((u) => {
+          const t = TL.tileAt(state, u.x, u.y);
+          return t && t.t === 'flat';
+        });
+        for (const u of drowned) {
+          TL.log(state, `${TL.UNITS[u.type].name} was swept away by the tide.`, '#9fd8d2');
+          TL.fx.burst(u.x, u.y, '#7fe3ff');
+          TL.killUnit(state, u, undefined);
+        }
+        state.stats.drowned += drowned.length;
+        TL.log(state, `HIGH TIDE. The flats are gone${drowned.length ? `, ${drowned.length} unit${drowned.length > 1 ? 's' : ''} lost` : ''}.`, '#8fd7ea');
+      } else {
+        TL.log(state, 'LOW TIDE. Sand bridges are open again.', '#e8d7a6');
+      }
+      TL.Audio.tide();
+      TL.fx.shake(5);
+    } else if (state.tide === 'low' && state.tideLeft === 1) {
+      TL.log(state, 'High tide next turn — clear the sand.', '#f0b37e');
+    }
+
+    /* income + healing + reset */
+    for (const F of state.factions) F.stars += TL.incomeOf(state, F.i);
+    for (const u of state.units) {
+      const t = TL.tileAt(state, u.x, u.y);
+      const onCity = t && t.city && t.owner === u.owner;
+      const heal = u.moved || u.attacked ? 0 : onCity ? 3 : 1;
+      u.hp = Math.min(TL.UNITS[u.type].hp, u.hp + heal);
+      u.acted = false;
+      u.moved = false;
+      u.attacked = false;
+    }
+    for (let f = 0; f < state.factions.length; f++) TL.recomputeVision(state, f);
+    TL.checkEnd(state);
+    if (tideChanged && state.tide === 'high') TL.fx.shake(8);
+  };
+
+  TL.checkEnd = function (state) {
+    if (state.phase === 'over') return;
+    const others = state.factions.filter((f) => f.i !== state.player);
+    const playerAlive = TL.alive(state, state.player);
+    const othersAlive = others.filter((f) => TL.alive(state, f.i));
+    if (!playerAlive) {
+      state.phase = 'over';
+      state.winner = othersAlive.length ? othersAlive[0].i : -1;
+      TL.Audio.lose();
+      return;
+    }
+    if (!othersAlive.length) {
+      state.phase = 'over';
+      state.winner = state.player;
+      TL.Audio.win();
+      return;
+    }
+    if (state.turn > state.maxTurns) {
+      state.phase = 'over';
+      let best = state.player, bestScore = TL.scoreOf(state, state.player);
+      for (const f of others) {
+        const s = TL.scoreOf(state, f.i);
+        if (s > bestScore) { bestScore = s; best = f.i; }
+      }
+      state.winner = best;
+    }
+  };
+
+  TL.endTurn = function (state) {
+    TL.endPlayerTurn(state);
+    for (let f = 0; f < state.factions.length; f++) {
+      if (f === state.player) continue;
+      TL.aiTurn(state, f);
+      if (state.phase === 'over') break;
+    }
+    if (state.phase !== 'over') TL.advanceRound(state);
+    if (state.phase === 'over') TL.store.clear();
+    else TL.store.save(state);
+  };
+
+  TL.saveNow = function (state) {
+    if (state.phase === 'over') return;
+    TL.store.save(state);
+  };
+})();
+
+</script>
+<script>
+/* TIDELANDS · isometric low-poly renderer, all vector, no image assets */
+(function () {
+  const TL = (window.TL = window.TL || {});
+
+  function parseColor(c) {
+    if (c[0] === '#') {
+      const n = parseInt(c.slice(1), 16);
+      return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+    }
+    const m = String(c).match(/(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+    if (m) return { r: +m[1], g: +m[2], b: +m[3] };
+    return { r: 0, g: 0, b: 0 };
+  }
+  function shade(color, amt) {
+    const { r, g, b } = parseColor(color);
+    let rr = r, gg = g, bb = b;
+    if (amt >= 0) {
+      rr = r + (255 - r) * amt;
+      gg = g + (255 - g) * amt;
+      bb = b + (255 - b) * amt;
+    } else {
+      rr = r * (1 + amt);
+      gg = g * (1 + amt);
+      bb = b * (1 + amt);
+    }
+    return `rgb(${rr | 0},${gg | 0},${bb | 0})`;
+  }
+  function alpha(color, a) {
+    const { r, g, b } = parseColor(color);
+    return `rgba(${r},${g},${b},${a})`;
+  }
+  function poly(pts) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.closePath();
+  }
+  let ctx;
+
+  const PAL = {
+    deep: '#12455f',
+    deepDeep: '#0c344a',
+    shallow: '#2b84a4',
+    sand: '#e6d2a0',
+    sandWet: '#cdb684',
+    grass: '#6fbb6b',
+    grassAlt: '#63ab61',
+    forest: '#4d9560',
+    rock: '#9a9791',
+    rockLit: '#b3b0a8',
+    rockDark: '#6f6d68',
+    snow: '#eef4f4',
+    fog: '#a7c3cf',
+    fogDark: '#7d9dab',
+    ink: '#0a1a22'
+  };
+
+  function hashTile(x, y) {
+    let h = Math.imul(x + 1, 374761393) ^ Math.imul(y + 1, 668265263);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
+
+  TL.Renderer = function (canvas) {
+    ctx = canvas.getContext('2d');
+    const R = {
+      canvas, ctx,
+      w: 1, h: 1, dpr: 1,
+      cam: TL.Camera(),
+      time: 0,
+      particles: [],
+      floats: [],
+      shakeT: 0,
+      shakeMag: 0,
+      view: { reach: null, attack: null, sel: null, hover: null },
+      bg: null
+    };
+    ctx.lineJoin = 'round';
+
+    R.resize = function () {
+      const rect = canvas.getBoundingClientRect();
+      R.dpr = Math.min(window.devicePixelRatio || 1, 2);
+      R.w = Math.max(1, rect.width);
+      R.h = Math.max(1, rect.height);
+      canvas.width = Math.round(R.w * R.dpr);
+      canvas.height = Math.round(R.h * R.dpr);
+      ctx.setTransform(R.dpr, 0, 0, R.dpr, 0, 0);
+      R.bg = null;
+    };
+
+    R.toScreen = function (x, y, lift) {
+      const z = R.cam.z;
+      return {
+        x: ((x - y) * TL.TW) / 2 * z + R.cam.x,
+        y: (((x + y) * TL.TH) / 2 - (lift || 0)) * z + R.cam.y
+      };
+    };
+
+    R.tileLift = function (t) {
+      if (!t) return 0;
+      return TL.ELEV[t.t] || 0;
+    };
+
+    R.pick = function (sx, sy, state) {
+      const z = R.cam.z;
+      const u = (sx - R.cam.x) / z;
+      const v = (sy - R.cam.y) / z;
+      const fx = u / TL.TW + v / TL.TH;
+      const fy = v / TL.TH - u / TL.TW;
+      let best = null;
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const x = Math.round(fx) + dx, y = Math.round(fy) + dy;
+          if (!TL.inBounds(state, x, y)) continue;
+          const t = TL.tileAt(state, x, y);
+          const c = R.toScreen(x, y, R.tileLift(t));
+          const hw = (TL.TW / 2) * z, hh = (TL.TH / 2) * z;
+          const px = sx - c.x, py = sy - c.y;
+          if (Math.abs(px) / hw + Math.abs(py) / hh <= 1) {
+            const lift = R.tileLift(t);
+            if (!best || lift >= best.lift) best = { x, y, lift };
+          }
+        }
+      }
+      return best;
+    };
+
+    /* ---------- effects ---------- */
+    R.burst = function (x, y, color) {
+      const t = R.state && TL.tileAt(R.state, x, y);
+      const lift = t ? R.tileLift(t) : 8;
+      for (let i = 0; i < 9; i++) {
+        R.particles.push({
+          x: x + (Math.random() - 0.5) * 0.5,
+          y: y + (Math.random() - 0.5) * 0.5,
+          lift: lift + 8,
+          vx: (Math.random() - 0.5) * 3.4,
+          vy: -Math.random() * 2.6 - 0.6,
+          vlift: 12 + Math.random() * 26,
+          life: 0.55 + Math.random() * 0.35,
+          t: 0,
+          color: color || '#ffffff',
+          size: 1.6 + Math.random() * 2.4
+        });
+      }
+    };
+    R.text = function (x, y, text, color) {
+      const t = R.state && TL.tileAt(R.state, x, y);
+      const lift = t ? R.tileLift(t) : 8;
+      R.floats.push({ x, y, lift: lift + 18, text, color: color || '#fff', t: 0, life: 0.95 });
+    };
+    R.shake = function (mag) {
+      R.shakeMag = Math.max(R.shakeMag, mag);
+      R.shakeT = 0.35;
+    };
+
+    R.update = function (dt, state) {
+      R.state = state;
+      R.time += dt;
+      if (R.shakeT > 0) {
+        R.shakeT -= dt;
+        if (R.shakeT <= 0) R.shakeMag = 0;
+      }
+      for (let i = R.particles.length - 1; i >= 0; i--) {
+        const p = R.particles[i];
+        p.t += dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.lift += p.vlift * dt;
+        p.vlift -= 42 * dt;
+        if (p.t >= p.life) R.particles.splice(i, 1);
+      }
+      for (let i = R.floats.length - 1; i >= 0; i--) {
+        const f = R.floats[i];
+        f.t += dt;
+        f.lift += 16 * dt;
+        if (f.t >= f.life) R.floats.splice(i, 1);
+      }
+      if (state) {
+        for (const u of state.units) {
+          if (u.vx === undefined) { u.vx = u.x; u.vy = u.y; }
+          u.vx += (u.x - u.vx) * Math.min(1, dt * 9);
+          u.vy += (u.y - u.vy) * Math.min(1, dt * 9);
+          if (u.flash > 0) u.flash = Math.max(0, u.flash - dt);
+        }
+      }
+    };
+
+    /* ---------- background ---------- */
+    function drawBackground() {
+      if (!R.bg) {
+        const g = ctx.createLinearGradient(0, 0, 0, R.h);
+        g.addColorStop(0, '#06171f');
+        g.addColorStop(0.45, '#0a2a3a');
+        g.addColorStop(1, '#061820');
+        R.bg = g;
+      }
+      ctx.fillStyle = R.bg;
+      ctx.fillRect(0, 0, R.w, R.h);
+      /* slow horizontal swell lines for ocean depth */
+      ctx.save();
+      ctx.globalAlpha = 0.1;
+      ctx.strokeStyle = '#6fd0d8';
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 9; i++) {
+        const y = (R.h * (i + 0.5)) / 9;
+        ctx.beginPath();
+        for (let x = 0; x <= R.w; x += 24) {
+          const yy = y + Math.sin(x * 0.008 + R.time * 0.35 + i) * 6;
+          if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    /* ---------- terrain ---------- */
+    function topFacePts(cx, cy, z) {
+      const hw = (TL.TW / 2) * z, hh = (TL.TH / 2) * z;
+      return [[cx, cy - hh], [cx + hw, cy], [cx, cy + hh], [cx - hw, cy]];
+    }
+
+    function drawWater(t, cx, cy, z, hw, hh, variant) {
+      const wob = Math.sin(R.time * 0.9 + t.x * 0.7 + t.y * 0.4) * 0.5 + 0.5;
+      ctx.fillStyle = variant === 1 ? shade(PAL.deep, -0.05 + wob * 0.03) : shade(PAL.shallow, -0.04 + wob * 0.05);
+      poly(topFacePts(cx, cy, z));
+      ctx.fill();
+      ctx.strokeStyle = alpha('#8fd9e6', 0.16);
+      ctx.lineWidth = Math.max(1, z);
+      for (let i = 0; i < 2; i++) {
+        const off = (i - 0.5) * hh * 0.7 + Math.sin(R.time * 0.7 + t.x + t.y + i * 2) * 2 * z;
+        ctx.beginPath();
+        ctx.moveTo(cx - hw * 0.45 + 6 * z, cy + off);
+        ctx.quadraticCurveTo(cx, cy + off - 3 * z, cx + hw * 0.45 - 6 * z, cy + off);
+        ctx.stroke();
+      }
+    }
+
+    function drawTile(t, state) {
+      const z = R.cam.z;
+      const lift = R.tileLift(t);
+      const c = R.toScreen(t.x, t.y, lift);
+      const hw = (TL.TW / 2) * z, hh = (TL.TH / 2) * z;
+      const pad = 90 * z;
+      if (c.x < -pad || c.x > R.w + pad || c.y < -pad || c.y > R.h + pad) return;
+
+      const water = TL.isWater(state, t);
+      const explored = TL.exploredBy(state, state.player, t.x, t.y);
+
+      if (!explored) {
+        drawFogTile(c.x, c.y, z);
+        return;
+      }
+
+      if (water) {
+        drawWater(t, c.x, c.y, z, hw, hh, t.t === 'deep' ? 1 : 0);
+        if (t.t === 'flat') {
+          /* foam ring where the sea swallowed the sand */
+          ctx.strokeStyle = alpha('#dff6f8', 0.36);
+          ctx.lineWidth = 1.5 * z;
+          ctx.beginPath();
+          ctx.moveTo(c.x - hw * 0.7, c.y - hh * 0.15);
+          ctx.quadraticCurveTo(c.x - hw * 0.35, c.y - hh * 0.55, c.x, c.y - hh * 0.45);
+          ctx.stroke();
+        }
+      } else {
+        /* side faces give the island its thickness */
+        const depth = (t.t === 'mountain' ? 20 : 13) * z;
+        const left = [[c.x - hw, c.y], [c.x, c.y + hh], [c.x, c.y + hh + depth], [c.x - hw, c.y + depth]];
+        const right = [[c.x + hw, c.y], [c.x, c.y + hh], [c.x, c.y + hh + depth], [c.x + hw, c.y + depth]];
+        ctx.fillStyle = t.t === 'mountain' ? shade(PAL.rockDark, -0.18) : shade(PAL.sandWet, -0.42);
+        poly(left); ctx.fill();
+        ctx.fillStyle = t.t === 'mountain' ? shade(PAL.rockDark, -0.32) : shade(PAL.sandWet, -0.55);
+        poly(right); ctx.fill();
+
+        let base = PAL.grass;
+        if (t.t === 'flat') base = PAL.sand;
+        else if (t.t === 'forest') base = PAL.forest;
+        else if (t.t === 'mountain') base = PAL.rock;
+        if (t.village) base = shade(base, -0.02);
+        const variation = (hashTile(t.x, t.y) - 0.5) * 0.08;
+        ctx.fillStyle = shade(base, variation);
+        poly(topFacePts(c.x, c.y, z));
+        ctx.fill();
+
+        /* grass speckles */
+        if (t.t === 'plain' || t.t === 'forest') {
+          ctx.fillStyle = alpha('#eaf7d9', 0.18);
+          for (let i = 0; i < 3; i++) {
+            const rx = (hashTile(t.x * 3 + i, t.y * 7 + i) - 0.5) * hw * 1.1;
+            const ry = (hashTile(t.x * 5 + i, t.y * 2 + i) - 0.5) * hh * 1.1;
+            ctx.fillRect(c.x + rx, c.y + ry, 2 * z, 1.2 * z);
+          }
+        }
+
+        if (t.t === 'flat') {
+          /* wet sand gradient at the waterline */
+          ctx.fillStyle = alpha('#9fb98f', 0.25);
+          poly([[c.x - hw, c.y], [c.x, c.y + hh], [c.x, c.y + hh * 0.55], [c.x - hw * 0.45, c.y]]);
+          ctx.fill();
+          if (t.pool && !t.pooled) {
+            const px = c.x + hw * 0.08, py = c.y + hh * 0.08;
+            const pr = 7 * z;
+            ctx.fillStyle = 'rgba(47,127,150,0.55)';
+            ctx.beginPath();
+            ctx.ellipse(px, py, pr * 1.35, pr * 0.62, 0, 0, 6.29);
+            ctx.fill();
+            ctx.fillStyle = 'rgba(143,228,242,0.45)';
+            ctx.beginPath();
+            ctx.ellipse(px, py - 0.6 * z, pr * 1.02, pr * 0.4, 0, 0, 6.29);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(232,255,255,0.5)';
+            ctx.lineWidth = 1 * z;
+            ctx.beginPath();
+            ctx.arc(px, py, pr * 1.2, Math.PI * 1.12, Math.PI * 1.72);
+            ctx.stroke();
+          }
+        }
+
+        if (t.t === 'forest') drawForest(c, z, t);
+        if (t.t === 'mountain') drawMountain(c, z, t, state);
+        if (t.village) drawVillage(t, c, z);
+      }
+
+      /* visible-but-not-currently-seen tiles get a memory dim */
+      if (!TL.visibleTo(state, state.player, t.x, t.y)) {
+        ctx.fillStyle = 'rgba(6,22,30,0.42)';
+        poly(topFacePts(c.x, c.y, z));
+        ctx.fill();
+      }
+    }
+
+    function drawFogTile(cx, cy, z) {
+      ctx.fillStyle = 'rgba(9,28,38,0.96)';
+      poly(topFacePts(cx, cy, z));
+      ctx.fill();
+    }
+
+    /* one continuous cloud bank over every unexplored tile, drawn after the terrain */
+    function drawFogLayer(state) {
+      const z = R.cam.z, W = state.W, H = state.H;
+      ctx.save();
+      ctx.beginPath();
+      for (const t of state.tiles) {
+        if (TL.exploredBy(state, state.player, t.x, t.y)) continue;
+        const c = R.toScreen(t.x, t.y, 0);
+        const hw = (TL.TW / 2) * z, hh = (TL.TH / 2) * z;
+        ctx.moveTo(c.x, c.y - hh);
+        ctx.lineTo(c.x + hw, c.y);
+        ctx.lineTo(c.x, c.y + hh);
+        ctx.lineTo(c.x - hw, c.y);
+        ctx.closePath();
+      }
+      ctx.clip();
+
+      const rng = TL.mulberry32((state.seed ^ 0x51ed270b) >>> 0);
+      for (let i = 0; i < 30; i++) {
+        const gx = rng() * W, gy = rng() * H;
+        const rad = (1.2 + rng() * 2.2);
+        const p = R.toScreen(gx, gy, 0);
+        const rr = rad * TL.TW * 0.5 * z * 1.5;
+        const a = 0.025 + rng() * 0.05;
+        const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rr);
+        grad.addColorStop(0, `rgba(166,196,210,${a})`);
+        grad.addColorStop(1, 'rgba(166,196,210,0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, rr, 0, 6.29);
+        ctx.fill();
+      }
+      for (let i = 0; i < 14; i++) {
+        const gx = rng() * W, gy = rng() * H;
+        const rad = (1.2 + rng() * 2.2);
+        const p = R.toScreen(gx, gy, 0);
+        const rr = rad * TL.TW * 0.5 * z * 1.4;
+        const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rr);
+        grad.addColorStop(0, 'rgba(3,14,21,0.2)');
+        grad.addColorStop(1, 'rgba(3,14,21,0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, rr, 0, 6.29);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      /* bright crest where the known world meets the cloud */
+      ctx.strokeStyle = 'rgba(212,238,244,0.30)';
+      ctx.lineWidth = 2.2 * z;
+      const hw = (TL.TW / 2) * z, hh = (TL.TH / 2) * z;
+      for (const t of state.tiles) {
+        if (TL.exploredBy(state, state.player, t.x, t.y)) continue;
+        const c = R.toScreen(t.x, t.y, 0);
+        const edges = [
+          { n: [t.x, t.y - 1], a: [c.x, c.y - hh], b: [c.x + hw, c.y] },
+          { n: [t.x + 1, t.y], a: [c.x + hw, c.y], b: [c.x, c.y + hh] },
+          { n: [t.x, t.y + 1], a: [c.x, c.y + hh], b: [c.x - hw, c.y] },
+          { n: [t.x - 1, t.y], a: [c.x - hw, c.y], b: [c.x, c.y - hh] }
+        ];
+        for (const e of edges) {
+          if (!TL.exploredBy(state, state.player, e.n[0], e.n[1])) continue;
+          ctx.beginPath();
+          ctx.moveTo(e.a[0], e.a[1]);
+          ctx.lineTo(e.b[0], e.b[1]);
+          ctx.stroke();
+        }
+      }
+    }
+
+    function drawForest(c, z, t) {
+      const spots = t.forestSpots || (t.forestSpots = (() => {
+        const n = 2 + Math.floor(hashTile(t.x + 17, t.y + 3) * 3);
+        const out = [];
+        for (let i = 0; i < n; i++) {
+          const a = hashTile(t.x * 7 + i, t.y * 13 + i);
+          const b = hashTile(t.x * 3 + i * 5, t.y * 11 + i);
+          out.push({
+            x: (a - 0.5) * 24,
+            y: (b - 0.5) * 12 + 2,
+            s: 0.62 + hashTile(t.x + i * 9, t.y + i * 4) * 0.5,
+            tone: hashTile(t.x + i, t.y * 5 + i)
+          });
+        }
+        return out.sort((p, q) => p.y - q.y);
+      })());
+      for (const s of spots) {
+        const tx = c.x + s.x * z, ty = c.y + s.y * z;
+        const h = 24 * z * s.s;
+        const dark = s.tone > 0.5 ? '#1d5740' : '#204f3b';
+        const mid = s.tone > 0.5 ? '#2d7a53' : '#30714f';
+        const lit = s.tone > 0.5 ? '#3f9463' : '#43a06a';
+        ctx.fillStyle = alpha('#0a1a22', 0.24);
+        ctx.beginPath();
+        ctx.ellipse(tx + 2 * z, ty + 1 * z, 7 * z * s.s, 3 * z * s.s, 0, 0, 6.29);
+        ctx.fill();
+        ctx.fillStyle = '#5a4632';
+        ctx.fillRect(tx - 1.3 * z, ty - 6 * z, 2.6 * z, 7 * z);
+        ctx.fillStyle = dark;
+        poly([[tx, ty - h], [tx + 9 * z * s.s, ty - 4 * z], [tx - 9 * z * s.s, ty - 4 * z]]);
+        ctx.fill();
+        ctx.fillStyle = mid;
+        poly([[tx, ty - h * 1.05], [tx + 7 * z * s.s, ty - 10 * z], [tx - 7 * z * s.s, ty - 10 * z]]);
+        ctx.fill();
+        ctx.fillStyle = lit;
+        poly([[tx, ty - h * 1.1], [tx + 5 * z * s.s, ty - 17 * z], [tx - 5 * z * s.s, ty - 17 * z]]);
+        ctx.fill();
+      }
+    }
+
+    function drawMountain(c, z, t, state) {
+      const s = 0.86 + hashTile(t.x, t.y) * 0.3;
+      let ridge = 0;
+      if (state) {
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const o = TL.tileAt(state, t.x + dx, t.y + dy);
+          if (o && o.t === 'mountain') ridge++;
+        }
+      }
+      const peak = ridge <= 1;
+      const h = (peak ? 31 : 21) * z * s;
+      const half = (peak ? 21 : 23) * z;
+      ctx.fillStyle = alpha('#0a1a22', 0.22);
+      ctx.beginPath();
+      ctx.ellipse(c.x, c.y + 3 * z, half * 1.1, 8 * z, 0, 0, 6.29);
+      ctx.fill();
+      /* left face lit, right face shaded */
+      ctx.fillStyle = peak ? '#8f8c85' : '#857f76';
+      poly([[c.x - half, c.y + 5 * z], [c.x, c.y - h], [c.x, c.y + 8 * z]]);
+      ctx.fill();
+      ctx.fillStyle = peak ? '#66645f' : '#5f5952';
+      poly([[c.x + half, c.y + 5 * z], [c.x, c.y - h], [c.x, c.y + 8 * z]]);
+      ctx.fill();
+      /* ridge line and a second shoulder so it is not a plain cone */
+      ctx.strokeStyle = alpha('#2b2a28', 0.28);
+      ctx.lineWidth = 1.2 * z;
+      ctx.beginPath();
+      ctx.moveTo(c.x, c.y - h);
+      ctx.lineTo(c.x + 3 * z, c.y + 6 * z);
+      ctx.stroke();
+      ctx.fillStyle = peak ? '#7d7a74' : '#736d65';
+      poly([[c.x - half * 0.62, c.y + 5 * z], [c.x - half * 0.2, c.y - h * 0.52], [c.x + half * 0.2, c.y + 5 * z]]);
+      ctx.fill();
+      if (!peak) return;
+      /* snow only on the tip */
+      const capY = c.y - h * 0.7;
+      ctx.fillStyle = PAL.snow;
+      poly([
+        [c.x, c.y - h],
+        [c.x + 8 * z, capY + 1 * z],
+        [c.x + 3 * z, capY + 3.5 * z],
+        [c.x - 2 * z, capY + 2 * z],
+        [c.x - 8 * z, capY + 1 * z]
+      ]);
+      ctx.fill();
+    }
+
+    function drawVillage(t, c, z) {
+      const f = t.owner >= 0 ? TL.TRIBES[t.owner] : null;
+      const ink = '#0a1a22';
+      const cap = f ? f.color : '#d8c8a8';
+      const roof = f ? f.dark : '#8a7554';
+      /* two huts */
+      const huts = [[-9, 1, 1], [8, 5, 0.82]];
+      for (const [ox, oy, s] of huts) {
+        const bx = c.x + ox * z, by = c.y + oy * z;
+        ctx.fillStyle = alpha(ink, 0.25);
+        ctx.beginPath();
+        ctx.ellipse(bx, by + 2 * z, 9 * z * s, 3.4 * z * s, 0, 0, 6.29);
+        ctx.fill();
+        ctx.fillStyle = '#e8dcc0';
+        ctx.fillRect(bx - 5 * z * s, by - 6 * z * s, 10 * z * s, 7 * z * s);
+        ctx.fillStyle = roof;
+        poly([[bx - 7 * z * s, by - 6 * z * s], [bx, by - 13 * z * s], [bx + 7 * z * s, by - 6 * z * s]]);
+        ctx.fill();
+        ctx.fillStyle = alpha(cap, 0.9);
+        ctx.fillRect(bx - 0.8 * z, by - 18 * z * s, 1.6 * z, 5 * z * s);
+        ctx.beginPath();
+        ctx.moveTo(bx + 0.8 * z, by - 18 * z * s);
+        ctx.lineTo(bx + 6 * z * s, by - 16 * z * s);
+        ctx.lineTo(bx + 0.8 * z, by - 13.5 * z * s);
+        ctx.closePath();
+        ctx.fill();
+      }
+      if (t.city) {
+        /* keep tower marks a city */
+        ctx.fillStyle = shade(cap, -0.1);
+        ctx.fillRect(c.x - 2 * z, c.y - 20 * z, 4 * z, 9 * z);
+        ctx.fillStyle = '#f7f2e2';
+        ctx.fillRect(c.x - 3 * z, c.y - 22 * z, 6 * z, 2.5 * z);
+        ctx.strokeStyle = alpha(cap, 0.75);
+        ctx.lineWidth = 2 * z;
+        poly(topFacePts(c.x, c.y, z));
+        ctx.stroke();
+      }
+      if (t.name && z > 0.55 && !R.hideLabels) {
+        const fs = Math.max(11, Math.round(11 * Math.min(z, 1.2)));
+        ctx.font = `700 ${fs}px "Segoe UI", system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'alphabetic';
+        ctx.lineWidth = Math.max(2.5, 3 * z);
+        ctx.strokeStyle = 'rgba(4,18,26,0.78)';
+        ctx.strokeText(t.name, c.x, c.y - 28 * z);
+        ctx.fillStyle = f ? cap : 'rgba(244,236,216,0.95)';
+        ctx.fillText(t.name, c.x, c.y - 28 * z);
+      }
+    }
+
+    /* ---------- units ---------- */
+    function drawUnit(u, state) {
+      const z = R.cam.z;
+      const t = TL.tileAt(state, u.x, u.y);
+      const lift = (t ? R.tileLift(t) : 8) + 4;
+      const p = R.toScreen(u.vx, u.vy, lift);
+      const f = TL.TRIBES[u.owner];
+      const spec = TL.UNITS[u.type];
+      const s = z;
+      const bob = Math.sin(R.time * 2.4 + u.bob) * 1.2 * z;
+      const cx = p.x, cy = p.y + bob;
+      const selected = R.view.sel && R.view.sel.id === u.id;
+      const done = u.acted && u.owner === state.player;
+
+      ctx.save();
+      ctx.globalAlpha = done ? 0.72 : 1;
+      /* shadow */
+      ctx.fillStyle = alpha('#04141b', 0.34);
+      ctx.beginPath();
+      ctx.ellipse(cx, p.y + 2 * z, 11 * s, 4 * s, 0, 0, 6.29);
+      ctx.fill();
+
+      const ink = '#08161d';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(1, 1.6 * s);
+      ctx.lineJoin = 'round';
+
+      if (u.type === 'rider') {
+        /* mount body */
+        ctx.fillStyle = shade(f.dark, -0.1);
+        ctx.beginPath();
+        ctx.ellipse(cx, cy - 6 * s, 13 * s, 6.5 * s, 0, 0, 6.29);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = shade(f.dark, -0.25);
+        ctx.fillRect(cx - 10 * s, cy - 3 * s, 2.6 * s, 6 * s);
+        ctx.fillRect(cx + 7 * s, cy - 3 * s, 2.6 * s, 6 * s);
+        ctx.fillStyle = shade(f.dark, -0.05);
+        ctx.beginPath();
+        ctx.ellipse(cx + 12 * s, cy - 11 * s, 5 * s, 4 * s, -0.5, 0, 6.29);
+        ctx.fill();
+        ctx.stroke();
+        drawBody(cx - 1 * s, cy - 10 * s, s, f, ink, u);
+      } else if (u.type === 'catapult') {
+        ctx.fillStyle = '#6a4b34';
+        ctx.fillRect(cx - 12 * s, cy - 10 * s, 24 * s, 7 * s);
+        ctx.strokeRect(cx - 12 * s, cy - 10 * s, 24 * s, 7 * s);
+        ctx.fillStyle = '#3d2c20';
+        ctx.beginPath();
+        ctx.arc(cx - 8 * s, cy - 2 * s, 4 * s, 0, 6.29);
+        ctx.arc(cx + 8 * s, cy - 2 * s, 4 * s, 0, 6.29);
+        ctx.fill();
+        ctx.strokeStyle = shade(f.color, -0.1);
+        ctx.lineWidth = 2.6 * s;
+        ctx.beginPath();
+        ctx.moveTo(cx - 6 * s, cy - 9 * s);
+        ctx.lineTo(cx + 8 * s, cy - 24 * s);
+        ctx.stroke();
+        ctx.fillStyle = f.color;
+        ctx.beginPath();
+        ctx.arc(cx + 8 * s, cy - 25 * s, 3.2 * s, 0, 6.29);
+        ctx.fill();
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = Math.max(1, 1.4 * s);
+        ctx.stroke();
+      } else {
+        drawBody(cx, cy, s, f, ink, u);
+      }
+
+      /* weapon / shield per class */
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(1, 1.4 * s);
+      if (u.type === 'warrior') {
+        ctx.strokeStyle = '#e9eef0';
+        ctx.lineWidth = 2.2 * s;
+        ctx.beginPath();
+        ctx.moveTo(cx + 8 * s, cy - 6 * s);
+        ctx.lineTo(cx + 13 * s, cy - 20 * s);
+        ctx.stroke();
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.2 * s;
+        ctx.beginPath();
+        ctx.moveTo(cx + 8 * s, cy - 7 * s);
+        ctx.lineTo(cx + 12 * s, cy - 12 * s);
+        ctx.stroke();
+      } else if (u.type === 'archer') {
+        ctx.strokeStyle = '#d9b98a';
+        ctx.lineWidth = 2 * s;
+        ctx.beginPath();
+        ctx.arc(cx + 9 * s, cy - 12 * s, 7 * s, -1.2, 1.2);
+        ctx.stroke();
+        ctx.strokeStyle = '#f2ead9';
+        ctx.lineWidth = 0.9 * s;
+        ctx.beginPath();
+        ctx.moveTo(cx + 11 * s, cy - 18.4 * s);
+        ctx.lineTo(cx + 11 * s, cy - 5.6 * s);
+        ctx.stroke();
+      } else if (u.type === 'defender') {
+        ctx.fillStyle = shade(f.color, 0.12);
+        ctx.beginPath();
+        ctx.moveTo(cx - 4 * s, cy - 19 * s);
+        ctx.lineTo(cx - 15 * s, cy - 16 * s);
+        ctx.lineTo(cx - 15 * s, cy - 6 * s);
+        ctx.lineTo(cx - 4 * s, cy - 3 * s);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.3 * s;
+        ctx.stroke();
+        ctx.strokeStyle = alpha('#ffffff', 0.55);
+        ctx.beginPath();
+        ctx.moveTo(cx - 9.5 * s, cy - 16.5 * s);
+        ctx.lineTo(cx - 9.5 * s, cy - 6 * s);
+        ctx.stroke();
+      }
+
+      /* health bar */
+      if (u.hp < spec.hp) {
+        const w = 16 * s, h = 2.6 * s;
+        const bx = cx - w / 2, by = cy - 30 * s;
+        ctx.fillStyle = alpha('#06161d', 0.72);
+        ctx.fillRect(bx - 0.7 * s, by - 0.7 * s, w + 1.4 * s, h + 1.4 * s);
+        const ratio = Math.max(0, u.hp / spec.hp);
+        ctx.fillStyle = ratio > 0.55 ? '#6fe08a' : ratio > 0.28 ? '#f2c14e' : '#ff6b52';
+        ctx.fillRect(bx, by, w * ratio, h);
+      }
+
+      if (u.flash > 0) {
+        ctx.fillStyle = `rgba(255,255,255,${Math.min(0.6, u.flash * 1.6)})`;
+        ctx.beginPath();
+        ctx.arc(cx, cy - 12 * s, 14 * s, 0, 6.29);
+        ctx.fill();
+      }
+
+      /* selection ring */
+      if (selected) {
+        ctx.strokeStyle = alpha('#9ff0e6', 0.9);
+        ctx.lineWidth = 1.8 * s;
+        ctx.beginPath();
+        ctx.ellipse(cx, p.y + 1 * s, 13 * s, 5.2 * s, 0, 0, 6.29);
+        ctx.stroke();
+        /* little marker above the head */
+        ctx.fillStyle = alpha('#9ff0e6', 0.95);
+        poly([[cx, p.y - 34 * s], [cx + 4 * s, p.y - 40 * s], [cx - 4 * s, p.y - 40 * s]]);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function drawBody(cx, cy, s, f, ink, u) {
+      /* legs */
+      ctx.fillStyle = f.ink;
+      ctx.fillRect(cx - 5 * s, cy - 6 * s, 3 * s, 6 * s);
+      ctx.fillRect(cx + 2 * s, cy - 6 * s, 3 * s, 6 * s);
+      /* torso: low-poly trapezoid in tribe colour */
+      ctx.fillStyle = f.color;
+      ctx.beginPath();
+      ctx.moveTo(cx - 7 * s, cy - 7 * s);
+      ctx.lineTo(cx - 5.5 * s, cy - 18 * s);
+      ctx.lineTo(cx + 5.5 * s, cy - 18 * s);
+      ctx.lineTo(cx + 7 * s, cy - 7 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(1, 1.4 * s);
+      ctx.stroke();
+      /* belt */
+      ctx.fillStyle = shade(f.color, -0.35);
+      ctx.fillRect(cx - 6.6 * s, cy - 10 * s, 13.2 * s, 2.4 * s);
+      /* head + helmet */
+      ctx.fillStyle = '#f0c9a4';
+      ctx.beginPath();
+      ctx.arc(cx, cy - 22 * s, 5 * s, 0, 6.29);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = shade(f.color, 0.18);
+      ctx.beginPath();
+      ctx.arc(cx, cy - 23.5 * s, 5.2 * s, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      /* tiny plume so tribes read at a glance */
+      ctx.fillStyle = shade(f.color, 0.35);
+      ctx.fillRect(cx - 1 * s, cy - 30 * s, 2 * s, 3.4 * s);
+    }
+
+    /* ---------- overlays ---------- */
+    function tileDiamond(cx, cy, z) {
+      const hw = (TL.TW / 2) * z, hh = (TL.TH / 2) * z;
+      return [[cx, cy - hh], [cx + hw, cy], [cx, cy + hh], [cx - hw, cy]];
+    }
+
+    function drawOverlays(state) {
+      const z = R.cam.z;
+      const v = R.view;
+      const pulse = 0.5 + Math.sin(R.time * 3.4) * 0.5;
+
+      const paint = (x, y, fill, stroke, liftBoost) => {
+        const t = TL.tileAt(state, x, y);
+        if (!t) return;
+        const c = R.toScreen(x, y, R.tileLift(t) + 0.6);
+        poly(tileDiamond(c.x, c.y, z));
+        if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+        if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1.4 * z; ctx.stroke(); }
+      };
+
+      if (v.reach) {
+        for (const key of v.reach.keys()) {
+          const x = key % state.W, y = (key / state.W) | 0;
+          paint(x, y, 'rgba(96,230,208,0.17)', 'rgba(122,244,224,0.34)');
+        }
+      }
+      if (v.attack) {
+        for (const key of v.attack) {
+          const x = key % state.W, y = (key / state.W) | 0;
+          paint(x, y, 'rgba(255,104,84,0.26)', 'rgba(255,138,114,0.7)');
+        }
+      }
+
+      /* flood warning: flats that drown next turn */
+      if (state.tide === 'low' && state.tideLeft <= 1) {
+        for (const t of state.tiles) {
+          if (t.t !== 'flat' || !TL.exploredBy(state, state.player, t.x, t.y)) continue;
+          const c = R.toScreen(t.x, t.y, R.tileLift(t));
+          ctx.save();
+          ctx.globalAlpha = 0.35 + pulse * 0.3;
+          ctx.strokeStyle = '#f2b45c';
+          ctx.lineWidth = 2 * z;
+          ctx.setLineDash([5 * z, 4 * z]);
+          poly(tileDiamond(c.x, c.y, z));
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      if (v.hover) {
+        paint(v.hover.x, v.hover.y, 'rgba(255,255,255,0.05)', 'rgba(255,255,255,0.45)');
+      }
+
+      if (v.sel) {
+        const t = TL.tileAt(state, v.sel.x, v.sel.y);
+        const c = R.toScreen(v.sel.x, v.sel.y, R.tileLift(t) + 1);
+        ctx.strokeStyle = `rgba(255,255,255,${0.55 + pulse * 0.4})`;
+        ctx.lineWidth = 2.4 * z;
+        poly(tileDiamond(c.x, c.y, z));
+        ctx.stroke();
+      }
+    }
+
+    function drawFloatsAndParticles() {
+      const z = R.cam.z;
+      for (const p of R.particles) {
+        const s = R.toScreen(p.x, p.y, p.lift);
+        const a = Math.max(0, 1 - p.t / p.life);
+        ctx.fillStyle = alpha(p.color.length === 7 ? p.color : '#ffffff', a);
+        ctx.save();
+        ctx.translate(s.x, s.y);
+        ctx.rotate(p.t * 6 + p.size);
+        ctx.fillRect(-p.size * z * 0.5, -p.size * z * 0.5, p.size * z, p.size * z);
+        ctx.restore();
+      }
+      ctx.textAlign = 'center';
+      for (const f of R.floats) {
+        const s = R.toScreen(f.x, f.y, f.lift);
+        const a = Math.max(0, 1 - Math.max(0, f.t - f.life * 0.55) / (f.life * 0.45));
+        const size = 13 * Math.min(1.5, z);
+        ctx.font = `800 ${size}px "Segoe UI", system-ui, sans-serif`;
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = `rgba(5,20,27,${a * 0.85})`;
+        ctx.strokeText(f.text, s.x, s.y);
+        ctx.fillStyle = f.color;
+        ctx.globalAlpha = a;
+        ctx.fillText(f.text, s.x, s.y);
+        ctx.globalAlpha = 1;
+      }
+      ctx.textAlign = 'start';
+    }
+
+    R.render = function (state) {
+      if (!state) return;
+      R.state = state;
+      ctx.setTransform(R.dpr, 0, 0, R.dpr, 0, 0);
+      drawBackground();
+
+      ctx.save();
+      if (R.shakeT > 0) {
+        const k = (R.shakeT / 0.35) * R.shakeMag;
+        ctx.translate((Math.random() - 0.5) * k, (Math.random() - 0.5) * k);
+      }
+
+      const W = state.W, H = state.H;
+      for (let s = 0; s <= W + H - 2; s++) {
+        const x0 = Math.max(0, s - (H - 1));
+        const x1 = Math.min(W - 1, s);
+        for (let x = x0; x <= x1; x++) {
+          const y = s - x;
+          const t = state.tiles[y * W + x];
+          drawTile(t, state);
+          const vis = TL.visibleTo(state, state.player, x, y);
+          const u = TL.unitAt(state, x, y);
+          if (u && (vis || u.owner === state.player)) drawUnit(u, state);
+        }
+      }
+      drawFogLayer(state);
+      drawOverlays(state);
+      drawFloatsAndParticles();
+      ctx.restore();
+    };
+
+    R.resize();
+    return R;
+  };
+})();
+
+</script>
+<script>
+/* TIDELANDS · DOM ui: hud, panels, sheets, overlays */
+(function () {
+  const TL = (window.TL = window.TL || {});
+
+  TL.UI = function (hooks) {
+    hooks = hooks || {};
+    const $ = (id) => document.getElementById(id);
+    const ui = { state: null, busy: false, toastTimer: 0, selectedUnit: null, cityTile: null };
+
+    const el = {
+      crest: $('crest'),
+      tribeName: $('tribeName'),
+      starCount: $('starCount'),
+      income: $('income'),
+      turnLabel: $('turnLabel'),
+      tidePill: $('tidePill'),
+      tideText: $('tideText'),
+      log: $('log'),
+      unitCard: $('unitCard'),
+      uName: $('uName'),
+      uStats: $('uStats'),
+      uHp: $('uHp'),
+      citySheet: $('citySheet'),
+      cityName: $('cityName'),
+      citySub: $('citySub'),
+      cityUnits: $('cityUnits'),
+      techSheet: $('techSheet'),
+      techGrid: $('techGrid'),
+      title: $('title'),
+      endScreen: $('endScreen'),
+      endTitle: $('endTitle'),
+      endSub: $('endSub'),
+      scoreTable: $('scoreTable'),
+      help: $('help'),
+      toast: $('toast'),
+      btnEnd: $('btnEnd'),
+      btnSound: $('btnSound'),
+      btnContinue: $('btnContinue')
+    };
+
+    function on(id, fn) {
+      const node = $(id);
+      if (node) node.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (ui.muted()) return;
+        fn(e);
+      });
+    }
+
+    on('btnEnd', () => hooks.onEndTurn && hooks.onEndTurn());
+    on('btnTech', () => ui.toggleTech());
+    on('btnHelp', () => ui.showHelp(true));
+    on('btnHow', () => ui.showHelp(true));
+    on('btnHelpClose', () => ui.showHelp(false));
+    on('btnEndHelp', () => ui.showHelp(true));
+    on('btnNew', () => hooks.onNewGame && hooks.onNewGame());
+    on('btnAgain', () => hooks.onNewGame && hooks.onNewGame());
+    on('btnContinue', () => hooks.onContinue && hooks.onContinue());
+    on('cityClose', () => ui.hideCity());
+    on('techClose', () => ui.hideTech());
+    on('btnHold', () => hooks.onHold && hooks.onHold());
+    on('btnDone', () => hooks.onDeselect && hooks.onDeselect());
+    on('btnSound', () => {
+      TL.Audio.muted = !TL.Audio.muted;
+      el.btnSound.classList.toggle('off', TL.Audio.muted);
+      if (!TL.Audio.muted) TL.Audio.click();
+    });
+
+    ui.muteInput = function (ms) {
+      ui.muteUntil = performance.now() + (ms || 300);
+    };
+
+    ui.muted = function () {
+      return performance.now() < (ui.muteUntil || 0);
+    };
+
+    ui.setState = function (state) {
+      ui.state = state;
+      ui.refresh();
+    };
+
+    ui.setBusy = function (b) {
+      ui.busy = b;
+      el.btnEnd.disabled = b;
+      el.btnEnd.textContent = b ? 'Enemy turn…' : 'End turn';
+    };
+
+    ui.refresh = function () {
+      const s = ui.state;
+      if (!s) return;
+      const f = s.factions[s.player];
+      el.crest.style.background = f.color;
+      el.tribeName.textContent = f.name;
+      el.starCount.textContent = f.stars;
+      el.income.textContent = '+' + TL.incomeOf(s, s.player);
+      el.turnLabel.textContent = `TURN ${Math.min(s.turn, s.maxTurns)} / ${s.maxTurns}`;
+
+      el.tidePill.classList.remove('high', 'warn');
+      if (s.tide === 'low') {
+        if (s.tideLeft <= 1) {
+          el.tideText.textContent = 'HIGH TIDE NEXT TURN';
+          el.tidePill.classList.add('warn');
+        } else {
+          el.tideText.textContent = `LOW TIDE · FLOODS IN ${s.tideLeft}`;
+        }
+      } else {
+        el.tideText.textContent = `HIGH TIDE · CLEARS IN ${s.tideLeft}`;
+        el.tidePill.classList.add('high');
+      }
+
+      const lines = s.log.slice(-4);
+      el.log.innerHTML = lines.map((l, i) => {
+        const dim = i < lines.length - 2 ? ' dim' : '';
+        const color = l.color ? ` style="color:${l.color}"` : '';
+        return `<div class="line${dim}"${color}>${escapeHtml(l.text)}</div>`;
+      }).join('');
+
+      if (ui.selectedUnit) ui.showUnit(ui.selectedUnit);
+      if (ui.cityTile && ui.cityTile.owner === s.player) ui.renderCity();
+      if (el.techSheet.classList.contains('show')) ui.renderTech();
+    };
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    ui.showUnit = function (unit) {
+      ui.selectedUnit = unit;
+      const s = ui.state;
+      if (!unit || unit.hp <= 0) { ui.hideUnit(); return; }
+      const spec = TL.UNITS[unit.type];
+      el.uName.textContent = spec.name;
+      el.uStats.textContent = `${spec.atk} atk · ${spec.def} def · ${spec.move} move`;
+      const ratio = Math.max(0, unit.hp / spec.hp);
+      el.uHp.style.width = (ratio * 100).toFixed(1) + '%';
+      el.uHp.classList.toggle('low', ratio <= 0.4);
+      el.unitCard.classList.remove('hidden');
+    };
+
+    ui.hideUnit = function () {
+      ui.selectedUnit = null;
+      el.unitCard.classList.add('hidden');
+    };
+
+    ui.showCity = function (tile) {
+      ui.cityTile = tile;
+      el.citySheet.classList.add('show');
+      ui.muteInput(320);
+      ui.renderCity();
+    };
+
+    ui.hideCity = function () {
+      ui.cityTile = null;
+      el.citySheet.classList.remove('show');
+    };
+
+    ui.renderCity = function () {
+      const s = ui.state;
+      const tile = ui.cityTile;
+      if (!s || !tile) return;
+      const f = s.factions[s.player];
+      el.cityName.textContent = tile.name || 'Settlement';
+      const income = TL.CONFIG.cityIncome + (f.techs.trade ? 1 : 0);
+      const garrison = TL.unitCount(s, s.player);
+      el.citySub.textContent = `City · +${income} stars a turn · ${garrison} unit${garrison === 1 ? '' : 's'} in the field`;
+      el.cityUnits.innerHTML = TL.UNIT_ORDER.map((key) => {
+        const spec = TL.UNITS[key];
+        const locked = spec.tech && !f.techs[spec.tech];
+        const broke = f.stars < spec.cost;
+        const cls = locked ? 'locked' : broke ? 'broke' : '';
+        const note = locked ? `Requires ${TL.TECHS[spec.tech].name}` : spec.blurb;
+        return `<button class="unit-opt ${cls}" data-unit="${key}" ${locked ? 'disabled' : ''}>
+          <div class="row"><b>${spec.name}</b><span class="cost">${spec.cost} ★</span></div>
+          <div class="role">${note}</div>
+        </button>`;
+      }).join('');
+      el.cityUnits.querySelectorAll('[data-unit]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (ui.muted()) return;
+          if (hooks.onTrain) hooks.onTrain(btn.dataset.unit);
+        });
+      });
+    };
+
+    ui.toggleTech = function () {
+      if (el.techSheet.classList.contains('show')) ui.hideTech();
+      else ui.showTech();
+    };
+
+    ui.showTech = function () {
+      el.techSheet.classList.add('show');
+      ui.muteInput(320);
+      ui.renderTech();
+    };
+
+    ui.hideTech = function () {
+      el.techSheet.classList.remove('show');
+    };
+
+    ui.renderTech = function () {
+      const s = ui.state;
+      if (!s) return;
+      const f = s.factions[s.player];
+      el.techGrid.innerHTML = TL.TECH_ORDER.map((key) => {
+        const t = TL.TECHS[key];
+        const known = !!f.techs[key];
+        const locked = t.requires && !f.techs[t.requires];
+        const broke = f.stars < t.cost;
+        const cls = known ? 'known' : locked ? 'locked' : broke ? 'locked' : '';
+        const state = known ? 'Researched' : locked ? `Needs ${TL.TECHS[t.requires].name}` : `${t.cost} ★`;
+        return `<div class="tech ${cls}" data-tech="${key}">
+          <div class="row"><b>${t.name}</b><span class="cost" style="color:${known ? 'var(--accent)' : 'var(--gold)'}">${state}</span></div>
+          <div class="blurb">${t.blurb}</div>
+        </div>`;
+      }).join('');
+      el.techGrid.querySelectorAll('[data-tech]').forEach((node) => {
+        node.addEventListener('click', () => {
+          if (ui.muted()) return;
+          if (hooks.onResearch) hooks.onResearch(node.dataset.tech);
+        });
+      });
+    };
+
+    ui.showTitle = function (hasSave) {
+      el.title.classList.remove('hidden');
+      el.btnContinue.style.display = hasSave ? '' : 'none';
+      el.endScreen.classList.add('hidden');
+      document.getElementById('stage').classList.add('title-open');
+    };
+
+    ui.hideTitle = function () {
+      el.title.classList.add('hidden');
+      document.getElementById('stage').classList.remove('title-open');
+    };
+
+    ui.showHelp = function (show) {
+      el.help.classList.toggle('hidden', !show);
+    };
+
+    ui.showEnd = function (state) {
+      const me = state.player;
+      const w = state.winner;
+      el.endTitle.className = 'result ' + (w === me ? 'win' : w === -1 ? 'draw' : 'lose');
+      el.endTitle.textContent = w === me ? 'VICTORY' : w === -1 ? 'DRAW' : 'DEFEAT';
+      let sub = '';
+      if (w === me && TL.alive(state, state.player) && state.turn > state.maxTurns) sub = 'The archipelago is yours on points.';
+      else if (w === me) sub = 'Every rival banner is down. The tide answers to you.';
+      else if (w === -1) sub = 'Nobody held the shore when the last turn ended.';
+      else sub = `${state.factions[w] ? state.factions[w].name : 'A rival'} holds the archipelago.`;
+      el.endSub.textContent = sub;
+      const rows = state.factions.map((f) => ({ f, score: TL.scoreOf(state, f.i) }))
+        .sort((a, b) => b.score - a.score);
+      el.scoreTable.innerHTML = rows.map((r) => `<tr class="${r.f.i === me ? 'me' : ''}">
+        <td><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${r.f.color};margin-right:8px"></span>${r.f.name}${r.f.i === me ? ' (you)' : ''}</td>
+        <td>${r.score}</td></tr>`).join('');
+      el.endScreen.classList.remove('hidden');
+      document.getElementById('stage').classList.add('title-open');
+      ui.hideUnit();
+      ui.hideCity();
+      ui.hideTech();
+    };
+
+    ui.hideEnd = function () {
+      el.endScreen.classList.add('hidden');
+      document.getElementById('stage').classList.remove('title-open');
+    };
+
+    ui.toast = function (text, ms) {
+      el.toast.textContent = text;
+      el.toast.classList.add('show');
+      clearTimeout(ui.toastTimer);
+      ui.toastTimer = setTimeout(() => el.toast.classList.remove('show'), ms || 2200);
+    };
+
+    ui.isCityOpen = () => el.citySheet.classList.contains('show');
+    ui.isTechOpen = () => el.techSheet.classList.contains('show');
+    ui.isHelpOpen = () => !el.help.classList.contains('hidden');
+    ui.isTitleOpen = () => !el.title.classList.contains('hidden');
+
+    ui.closeAllPanels = function () {
+      ui.hideCity();
+      ui.hideTech();
+      ui.showHelp(false);
+    };
+
+    return ui;
+  };
+})();
+
+</script>
+<script>
+/* TIDELANDS · bootstrap, input, camera, turn pacing */
+(function () {
+  const TL = window.TL;
+  const canvas = document.getElementById('game');
+  const renderer = TL.Renderer(canvas);
+  const camera = renderer.cam;
+  const rect = () => canvas.getBoundingClientRect();
+
+  let state = null;
+  let preview = null;
+  let selUnit = null;
+  let selCity = null;
+  let busy = false;
+  let started = false;
+  let endShown = false;
+  let titleBase = { x: 0, y: 0 };
+  let ui = null;
+
+  TL.fx = {
+    burst: (x, y, c) => renderer.burst(x, y, c),
+    text: (x, y, t, c) => renderer.text(x, y, t, c),
+    shake: (m) => renderer.shake(m),
+    move: () => TL.Audio.move(),
+    ring: () => {},
+    update: () => {}
+  };
+
+  ui = TL.UI({
+    onEndTurn: endTurn,
+    onTrain: train,
+    onResearch: research,
+    onNewGame: newCampaign,
+    onContinue: continueGame,
+    onHold: holdUnit,
+    onDeselect: () => clearSelection()
+  });
+
+  /* ---------- boot ---------- */
+  function boot() {
+    renderer.resize();
+    TL.R = renderer;
+    TL.UI_ = ui;
+    TL.tap = (x, y) => onTap(x, y);
+    preview = TL.newGame({ seed: 770131 });
+    preview.explored[0].fill(1);
+    preview.vis[0].fill(1);
+    camera.z = fitZoom();
+    camera.center(renderer.w, renderer.h, preview.W, preview.H);
+    camera.y += renderer.h * 0.04;
+    titleBase = { x: camera.x, y: camera.y };
+    renderer.hideLabels = true;
+    ui.showTitle(TL.store.has());
+    requestAnimationFrame(frame);
+  }
+
+  function fitZoom() {
+    const W = TL.CONFIG.W, H = TL.CONFIG.H;
+    const mapW = ((W + H) * TL.TW) / 2 + 140;
+    const mapH = ((W + H) * TL.TH) / 2 + 220;
+    let z = Math.min(renderer.w / mapW, renderer.h / mapH) * (renderer.w < 760 ? 2.0 : 1.05);
+    if (renderer.w < 760) z = Math.max(z, 0.9);
+    return TL.clamp(z, 0.5, 1.25);
+  }
+
+  function startGame(nextState) {
+    state = nextState;
+    TL.game = state;
+    started = true;
+    endShown = false;
+    clearSelection();
+    ui.hideTitle();
+    ui.hideEnd();
+    renderer.hideLabels = false;
+    camera.z = fitZoom();
+    camera.center(renderer.w, renderer.h, state.W, state.H);
+    const cap = state.tiles.find((t) => t.owner === state.player);
+    if (cap) {
+      camera.x = renderer.w / 2 - (((cap.x - cap.y) * TL.TW) / 2) * camera.z;
+      camera.y = renderer.h * 0.5 - (((cap.x + cap.y) * TL.TH) / 2) * camera.z;
+    }
+    for (let f = 0; f < state.factions.length; f++) TL.recomputeVision(state, f);
+    ui.setState(state);
+    TL.store.save(state);
+    clampCamera();
+    const stage = document.getElementById('stage');
+    stage.scrollTop = 0;
+    stage.scrollLeft = 0;
+    setTimeout(() => { stage.scrollTop = 0; }, 60);
+  }
+
+  function newCampaign() {
+    TL.store.clear();
+    TL.Audio.init();
+    TL.Audio.resume();
+    TL.Audio.click();
+    startGame(TL.newGame({}));
+  }
+
+  function continueGame() {
+    const loaded = TL.store.load();
+    if (!loaded) { ui.toast('No saved campaign found.'); return; }
+    TL.Audio.init();
+    TL.Audio.resume();
+    startGame(loaded);
+  }
+
+  /* ---------- selection ---------- */
+  function clearSelection() {
+    selUnit = null;
+    selCity = null;
+    renderer.view = { reach: null, attack: null, sel: null, hover: renderer.view.hover };
+    ui.hideUnit();
+    ui.hideCity();
+  }
+
+  function selectUnit(u) {
+    if (u.owner !== state.player) return;
+    selUnit = u;
+    selCity = null;
+    ui.hideCity();
+    ui.showUnit(u);
+    refreshUnitOverlays();
+    TL.Audio.select();
+  }
+
+  function refreshUnitOverlays() {
+    const view = { reach: null, attack: null, sel: selUnit, hover: renderer.view.hover };
+    if (selUnit && selUnit.owner === state.player && !selUnit.acted) {
+      view.reach = selUnit.moved ? null : TL.moveRange(state, selUnit);
+      const atk = new Set();
+      for (const e of state.units) {
+        if (e.owner === state.player || e.hp <= 0) continue;
+        if (!TL.visibleTo(state, state.player, e.x, e.y)) continue;
+        if (TL.canAttack(state, selUnit, e)) atk.add(e.y * state.W + e.x);
+      }
+      view.attack = atk.size ? atk : null;
+      if (view.reach && view.reach.size === 0) view.reach = null;
+    }
+    renderer.view = view;
+  }
+
+  function selectCity(t) {
+    selCity = t;
+    selUnit = null;
+    ui.hideUnit();
+    renderer.view = { reach: null, attack: null, sel: null, hover: renderer.view.hover };
+    ui.showCity(t);
+    TL.Audio.select();
+  }
+
+  function holdUnit() {
+    if (!selUnit) return;
+    selUnit.acted = true;
+    TL.saveNow(state);
+    clearSelection();
+    ui.refresh();
+  }
+
+  /* ---------- actions ---------- */
+  function doMove(x, y) {
+    const u = selUnit;
+    if (!u) return;
+    const ok = TL.playerMove(state, u, x, y);
+    if (!ok) return;
+    TL.saveNow(state);
+    if (u.acted || u.hp <= 0) {
+      clearSelection();
+    } else {
+      refreshUnitOverlays();
+    }
+    ui.refresh();
+    afterPlayerAction();
+  }
+
+  function doAttack(target) {
+    const u = selUnit;
+    if (!u) return;
+    const ok = TL.playerAttack(state, u, target);
+    if (!ok) return;
+    TL.saveNow(state);
+    if (u.hp <= 0) clearSelection();
+    else refreshUnitOverlays();
+    ui.refresh();
+    afterPlayerAction();
+  }
+
+  function afterPlayerAction() {
+    if (state.phase === 'over') showEndOnce();
+    else if (selUnit && selUnit.hp > 0) ui.showUnit(selUnit);
+  }
+
+  function train(type) {
+    if (!selCity || busy) return;
+    const res = TL.trainUnit(state, state.player, selCity, type);
+    if (!res.ok) { ui.toast(res.why); return; }
+    TL.saveNow(state);
+    ui.refresh();
+    renderer.render(state);
+  }
+
+  function research(key) {
+    if (busy) return;
+    const res = TL.research(state, state.player, key);
+    if (!res.ok) { ui.toast(res.why); return; }
+    TL.saveNow(state);
+    ui.refresh();
+  }
+
+  async function endTurn() {
+    if (!state || busy || state.phase === 'over') return;
+    busy = true;
+    ui.setBusy(true);
+    clearSelection();
+    TL.endPlayerTurn(state);
+
+    for (let f = 0; f < state.factions.length; f++) {
+      if (f === state.player) continue;
+      const F = state.factions[f];
+      if (!TL.alive(state, f)) continue;
+      ui.toast(`${F.name} is moving…`, 900);
+      await sleep(380);
+      TL.aiTurn(state, f);
+      ui.refresh();
+      if (state.phase === 'over') break;
+    }
+
+    if (state.phase !== 'over') {
+      if (state.tide === 'low' && state.tideLeft === 1) {
+        ui.toast('High tide next turn — get off the sand.', 2600);
+      }
+      TL.advanceRound(state);
+      TL.saveNow(state);
+    }
+
+    busy = false;
+    ui.setBusy(false);
+    ui.refresh();
+    if (state.tide === 'high') ui.toast('The tide is in. Flats are impassable.', 2400);
+    if (state.phase === 'over') showEndOnce();
+  }
+
+  function showEndOnce() {
+    if (endShown) return;
+    endShown = true;
+    TL.store.clear();
+    setTimeout(() => ui.showEnd(state), 420);
+  }
+
+  function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+  /* ---------- input ---------- */
+  const pointers = new Map();
+  let dragStart = null;
+  let dragged = false;
+  let pinchPrev = null;
+
+  function localPoint(e) {
+    const r = rect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    TL.Audio.init();
+    TL.Audio.resume();
+    if (ui.isTitleOpen()) return;
+    canvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, localPoint(e));
+    if (pointers.size === 1) {
+      const p = localPoint(e);
+      dragStart = { x: p.x, y: p.y, cx: camera.x, cy: camera.y };
+      dragged = false;
+    } else if (pointers.size === 2) {
+      const pts = [...pointers.values()];
+      pinchPrev = { d: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y), mx: (pts[0].x + pts[1].x) / 2, my: (pts[0].y + pts[1].y) / 2 };
+    }
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    const p = localPoint(e);
+    pointers.set(e.pointerId, p);
+
+    if (pointers.size >= 2 && pinchPrev) {
+      const pts = [...pointers.values()];
+      const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      const mx = (pts[0].x + pts[1].x) / 2;
+      const my = (pts[0].y + pts[1].y) / 2;
+      if (pinchPrev.d > 0) camera.zoomAt(mx, my, d / pinchPrev.d);
+      camera.pan(mx - pinchPrev.mx, my - pinchPrev.my);
+      pinchPrev = { d, mx, my };
+      clampCamera();
+      return;
+    }
+
+    if (dragStart) {
+      const dx = p.x - dragStart.x;
+      const dy = p.y - dragStart.y;
+      if (!dragged && Math.abs(dx) + Math.abs(dy) > 8) dragged = true;
+      if (dragged) {
+        camera.x = dragStart.cx + dx;
+        camera.y = dragStart.cy + dy;
+        clampCamera();
+      }
+    }
+    if (state && !dragged) {
+      const hit = renderer.pick(p.x, p.y, state);
+      renderer.view.hover = hit ? { x: hit.x, y: hit.y } : null;
+    }
+  });
+
+  function endPointer(e) {
+    const had = pointers.has(e.pointerId);
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinchPrev = null;
+    if (!had) return;
+    if (!dragged && pointers.size === 0 && dragStart && state && !busy) {
+      const p = localPoint(e);
+      onTap(p.x, p.y);
+    }
+    if (pointers.size === 0) {
+      dragStart = null;
+      dragged = false;
+    }
+  }
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+
+  canvas.addEventListener('wheel', (e) => {
+    if (ui.isTitleOpen()) return;
+    e.preventDefault();
+    const p = localPoint(e);
+    camera.zoomAt(p.x, p.y, e.deltaY < 0 ? 1.12 : 0.89);
+    clampCamera();
+  }, { passive: false });
+
+  function onTap(sx, sy) {
+    if (!state || state.phase === 'over' || ui.isHelpOpen()) return;
+    const hit = renderer.pick(sx, sy, state);
+    if (!hit) { clearSelection(); return; }
+    const { x, y } = hit;
+    const t = TL.tileAt(state, x, y);
+    const u = TL.unitAt(state, x, y);
+    const visible = TL.visibleTo(state, state.player, x, y);
+
+    if (selUnit && selUnit.owner === state.player && !selUnit.acted) {
+      if (u && u.owner !== state.player && TL.canAttack(state, selUnit, u)) { doAttack(u); return; }
+      if (!u && !selUnit.moved) {
+        const range = TL.moveRange(state, selUnit);
+        if (range.has(y * state.W + x)) { doMove(x, y); return; }
+      }
+    }
+
+    if (u && u.owner === state.player) { selectUnit(u); return; }
+
+    if (u && u.owner !== state.player) {
+      if (visible) {
+        const spec = TL.UNITS[u.type];
+        ui.toast(`${state.factions[u.owner].name} ${spec.name} · ${u.hp}/${spec.hp} HP`);
+      }
+      clearSelection();
+      return;
+    }
+
+    if (t.village && t.owner === state.player) { selectCity(t); return; }
+    if (t.village && t.owner >= 0 && visible) {
+      ui.toast(`${t.name} — enemy city. Clear its garrison, then walk in.`);
+      clearSelection();
+      return;
+    }
+    clearSelection();
+  }
+
+  /* a tap that opens a panel must not also press a button inside it */  document.addEventListener('click', (e) => {
+    if (ui.muted()) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+  }, true);
+
+  document.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' && !ui.isTitleOpen()) { e.preventDefault(); endTurn(); }
+    if (e.key === 'Escape') {
+      if (ui.isHelpOpen()) ui.showHelp(false);
+      else { ui.closeAllPanels(); clearSelection(); }
+    }
+    if (e.key.toLowerCase() === 't' && state && !busy) ui.toggleTech();
+    if (e.key === '+' || e.key === '=') { camera.zoomAt(renderer.w / 2, renderer.h / 2, 1.12); clampCamera(); }
+    if (e.key === '-') { camera.zoomAt(renderer.w / 2, renderer.h / 2, 0.89); clampCamera(); }
+  });
+
+  function clampCamera() {
+    const st = state || preview;
+    if (!st) return;
+    const z = camera.z;
+    const mapW = ((st.W + st.H) * TL.TW) / 2 * z;
+    const mapH = ((st.W + st.H) * TL.TH) / 2 * z + 160 * z;
+    camera.x = TL.clamp(camera.x, 90 - mapW / 2, renderer.w - 90 + mapW / 2);
+    camera.y = TL.clamp(camera.y, 110 - mapH, renderer.h - 90);
+  }
+
+  /* ---------- loop ---------- */
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    const st = state || preview;
+    if (!state) {
+      const tt = now * 0.001;
+      camera.x = titleBase.x + Math.sin(tt * 0.16) * 26;
+      camera.y = titleBase.y + Math.cos(tt * 0.12) * 12;
+    }
+    renderer.update(dt, st);
+    renderer.render(st);
+    requestAnimationFrame(frame);
+  }
+
+  window.addEventListener('resize', () => {
+    renderer.resize();
+    clampCamera();
+  });
+
+  boot();
+})();
+
+</script>
+</body>
+</html>
