@@ -1744,6 +1744,7 @@
       shakeT: 0,
       shakeMag: 0,
       tideFx: { t: 0, dir: 1 },
+      prof: null,
       view: { reach: null, attack: null, sel: null, hover: null },
       bg: null
     };
@@ -1861,6 +1862,28 @@
 
     /* ---------- background: the ocean continues past the edge of the world ---------- */
     let waterPat = null;
+    let waterTileCv = null;
+    /* Scale the water texture down ONCE into a 512px tile. Sampling a 256px image at
+       0.13 through a pattern transform makes Chrome minify it every single frame,
+       which alone cost ~17 ms a frame. */
+    function makeWaterTile(im) {
+      const S = 512;
+      const cv = document.createElement('canvas');
+      cv.width = S; cv.height = S;
+      const c2 = cv.getContext('2d');
+      c2.fillStyle = '#0d2b39';
+      c2.fillRect(0, 0, S, S);
+      const small = 128;
+      const cell = S / small;               // draw the texture at 128px, tiled
+      c2.globalAlpha = 0.75;
+      for (let y = 0; y < small; y++) {
+        for (let x = 0; x < small; x++) {
+          c2.drawImage(im, x * cell, y * cell, cell + 0.5, cell + 0.5);
+        }
+      }
+      c2.globalAlpha = 1;
+      return cv;
+    }
     function drawBackground() {
       ctx.fillStyle = '#0a2331';
       ctx.fillRect(0, 0, R.w, R.h);
@@ -1868,12 +1891,8 @@
       loadTextures();
       const im = texImgs.water;
       if (im && im.complete && im.naturalWidth) {
-        if (!waterPat) {
-          waterPat = ctx.createPattern(im, 'repeat');
-          if (waterPat && waterPat.setTransform && typeof DOMMatrix === 'function') {
-            waterPat.setTransform(new DOMMatrix([0.13, 0, 0, 0.13, 0, 0]));
-          }
-        }
+        if (!waterTileCv) waterTileCv = makeWaterTile(im);
+        if (!waterPat) waterPat = ctx.createPattern(waterTileCv, 'repeat');
         if (waterPat) {
           ctx.save();
           ctx.globalAlpha = 0.5;
@@ -2446,7 +2465,9 @@
       const f = TL.TRIBES[u.owner];
       const spec = TL.UNITS[u.type];
       const s = z;
-      const bob = Math.sin(R.time * 2.4 + u.bob) * 1.2 * z;
+      /* units live in the cached board layer, so their idle bob is frozen at a
+         single phase instead of costing a full re-render every frame */
+      const bob = 0;
       const cx = p.x, cy = p.y + bob;
       const selected = R.view.sel && R.view.sel.id === u.id;
       const done = u.acted && u.owner === state.player;
@@ -2907,18 +2928,20 @@
       ctx.restore();
     }
 
-    R.render = function (state) {
-      if (!state) return;
-      R.state = state;
-      ctx.setTransform(R.dpr, 0, 0, R.dpr, 0, 0);
-      drawBackground();
-
-      ctx.save();
-      if (R.shakeT > 0) {
-        const k = (R.shakeT / 0.35) * R.shakeMag;
-        ctx.translate((Math.random() - 0.5) * k, (Math.random() - 0.5) * k);
+    /* ---------- scene cache: terrain + units only get redrawn when something moved ---------- */
+    let sceneCv = null, sceneC2 = null, sceneKey = '', sceneAt = -1e9;
+    function boardKey(state) {
+      let uh = 0;
+      for (let i = 0; i < state.units.length; i++) {
+        const u = state.units[i];
+        uh = (uh * 31 + u.x * 7 + u.y * 13 + u.owner * 3 + (u.hp | 0) + (u.moved ? 5 : 0)) | 0;
       }
-
+      return [
+        R.cam.z.toFixed(3), Math.round(R.cam.x), Math.round(R.cam.y),
+        state.turn, state.tide, state.tideLeft, state.units.length, uh
+      ].join('|');
+    }
+    function drawBoard(state) {
       const W = state.W, H = state.H;
       for (let s = 0; s <= W + H - 2; s++) {
         const x0 = Math.max(0, s - (H - 1));
@@ -2932,11 +2955,58 @@
           if (u && (vis || u.owner === state.player)) drawUnit(u, state);
         }
       }
+    }
+    R.render = function (state) {
+      if (!state) return;
+      R.state = state;
+      const P = R.prof;
+      let t0 = P ? performance.now() : 0;
+      ctx.setTransform(R.dpr, 0, 0, R.dpr, 0, 0);
+      drawBackground();
+      if (P) { const t = performance.now(); P.bg += t - t0; t0 = t; }
+
+      /* keep the board in an offscreen buffer; refresh it when the camera, the
+         units or the tide change, plus a slow tick so the water still breathes */
+      const key = boardKey(state);
+      const now = R.time;
+      const stale = now - sceneAt > 0.15;
+      if (!sceneCv) {
+        sceneCv = document.createElement('canvas');
+        sceneC2 = sceneCv.getContext('2d');
+      }
+      const pw = Math.round(R.w * R.dpr), ph = Math.round(R.h * R.dpr);
+      if (sceneCv.width !== pw || sceneCv.height !== ph) {
+        sceneCv.width = pw; sceneCv.height = ph;
+        sceneAt = -1e9;
+      }
+      if (key !== sceneKey || stale) {
+        const outer = ctx;
+        ctx = sceneC2;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, pw, ph);
+        ctx.setTransform(R.dpr, 0, 0, R.dpr, 0, 0);
+        drawBoard(state);
+        ctx = outer;
+        sceneKey = key;
+        sceneAt = now;
+      }
+      if (P) { const t = performance.now(); P.tiles += t - t0; t0 = t; }
+
+      ctx.save();
+      if (R.shakeT > 0) {
+        const k = (R.shakeT / 0.35) * R.shakeMag;
+        ctx.translate((Math.random() - 0.5) * k, (Math.random() - 0.5) * k);
+      }
+      ctx.drawImage(sceneCv, 0, 0, R.w, R.h);
       drawFogLayer(state);
+      if (P) { const t = performance.now(); P.fog += t - t0; t0 = t; }
       drawOverlays(state);
+      if (P) { const t = performance.now(); P.ov += t - t0; t0 = t; }
       drawTideFx();
       drawFloatsAndParticles();
+      if (P) { const t = performance.now(); P.fx += t - t0; t0 = t; }
       drawMinimap(state);
+      if (P) { const t = performance.now(); P.mini += t - t0; P.n++; }
       ctx.restore();
     };
 

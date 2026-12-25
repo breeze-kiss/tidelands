@@ -1,3 +1,0 @@
-﻿cities [ 1, 5, 12, 1 ] units [ 1, 10, 27, 1 ] stars [ 5, 61, 300, 5 ] tide low turn 31 winner 2
-last log: Dune Wardens mustered a Catapult at Kelpyrrest. | Catapult fell. | Archer fell. | Catapult fell. | Mist Walkers mustered a Archer at Nymveymere. | LOW TIDE. Sand bridges are open again.
-winners [ 9, 6, 2, 3 ] errors 0 turns 31,31,31,31,31,31,31,31,31,30,23,31,31,31,31,31,31,31,31,31
